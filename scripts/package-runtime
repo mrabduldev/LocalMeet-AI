@@ -36,8 +36,17 @@ mkdir -p "$runtime/ollama"
 for file in /Applications/Ollama.app/Contents/Resources/{ollama,llama-server,llama-quantize,*.dylib,*.so,mlx_metal_v3,mlx_metal_v4,*LICENSE*,*NOTICE*}; do
   [[ -e "$file" ]] && cp -RP "$file" "$runtime/ollama/"
 done
+# Word timestamps on numpy alone, so numba/llvmlite/scipy can go (~200 MB).
+python3.12 scripts/runtime/patch-mlx-whisper-timing.py "$runtime/asr/site"
+# Drop Intel slices, Ollama's MLX engine, Tk/IDLE/pip and test suites (~760 MB with the line above).
+python3.12 scripts/runtime/trim-runtime.py "$runtime"
+# Precompile bytecode so each worker launch skips recompiling numpy and mlx_whisper
+# (about 1-2 s per job). unchecked-hash keeps it valid after the folder moves.
+"$runtime/python/bin/python3.12" -m compileall -q -j 0 --invalidation-mode unchecked-hash \
+  "$runtime/asr/site" "$runtime/speaker/site" "$runtime/python/lib/python3.12" >/dev/null
+python3.12 scripts/runtime/sign-runtime.py "$runtime"
 "$runtime/tools/ffmpeg" -version | head -1
-"$runtime/asr/bin/python" -c 'import mlx_whisper; print("Relocatable ASR Python import passed")'
+"$runtime/asr/bin/python" -c 'import mlx_whisper, mlx_whisper.timing, numpy; t = mlx_whisper.timing.dtw(numpy.eye(3, dtype=numpy.float32)); assert t.shape[0] == 2 and t[:, -1].tolist() == [2, 2], t; print("Relocatable ASR Python import passed")'
 "$runtime/speaker/bin/python" -c 'import onnxruntime, kaldi_native_fbank; print("Relocatable speaker Python import passed")'
 "$runtime/ollama/ollama" --version
 python3.12 - "$runtime" <<'PYMANIFEST'
