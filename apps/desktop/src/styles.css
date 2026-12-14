@@ -381,3 +381,222 @@ h1, h2, h3, h4 { margin: 0; }
   .record-button.live .dot, .spin { animation: none; }
   .play-circle, .big-record { transition: none; }
 }
+
+/* Neon theme: lit accents in both appearances.
+   Dark: a deep ink canvas with cyan, violet and magenta light that glows.
+   White: a clean canvas with vivid versions of the same hues and soft coloured halos. */
+:root {
+  --accent: light-dark(#3157ff, #2ee6ff);
+  --accent-2: light-dark(#d01f93, #ff3dce);
+  --purple: light-dark(#7a35f0, #b98aff);
+  --lagoon: light-dark(#00936e, #3dffb0);
+  --green: light-dark(#00936e, #3dffb0);
+  --orange: light-dark(#c25f00, #ffc23d);
+  --red: light-dark(#e0244d, #ff5c86);
+  --on-accent: light-dark(#ffffff, #03121a);
+  --rec-a: light-dark(#e8264f, #ff2e63);
+  --rec-b: light-dark(#cf1f95, #d81aa8);
+  --text: light-dark(#141631, #f3f1ff);
+  --text-2: light-dark(#4b5074, #c0bce6);
+  --text-3: light-dark(#696e92, #918dbb);
+  --content: light-dark(#fbfbff, #090816);
+  --sidebar-tint: light-dark(#f4f4fd, #06050f);
+  --card: light-dark(#ffffff, #110f24);
+  --card-border: light-dark(#e2e3f6, #2b2654);
+  --surface: light-dark(#eef0fc, #ffffff0d);
+  --surface-hover: light-dark(#e4e7fa, #ffffff17);
+  --separator: light-dark(#e4e5f4, #ffffff14);
+  --glass: light-dark(#ffffffe8, #15122cee);
+  --glass-border: light-dark(#ffffffb5, #b98aff3d);
+  --glow-1: light-dark(#3157ff33, #2ee6ff80);
+  --glow-2: light-dark(#d01f932b, #ff3dce70);
+  --glow-3: light-dark(#7a35f026, #b98aff5c);
+  --glow-red: light-dark(#e0244d47, #ff2e6385);
+  --glow-green: light-dark(#00936e38, #3dffb075);
+  --halo: light-dark(#3157ff12, #2ee6ff1c);
+  --aurora-1: light-dark(#7a35f010, #b98aff1f);
+  --aurora-2: light-dark(#3157ff0c, #2ee6ff12);
+  --aurora-3: light-dark(#d01f930a, #ff3dce12);
+  --shadow: 0 1px 2px light-dark(#14163110, #00000066), 0 10px 30px var(--halo);
+  --shadow-float: 0 18px 50px light-dark(#1416312a, #000000a6), 0 0 36px var(--glow-3);
+  --neon-grad: linear-gradient(110deg, var(--accent), var(--purple) 55%, var(--accent-2));
+}
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); box-shadow: 0 0 14px var(--glow-1); }
+
+/* Canvas */
+.sidebar { background: var(--sidebar-tint); }
+.content {
+  border-left-color: light-dark(#e4e5f4, #b98aff2b);
+  background:
+    radial-gradient(900px 520px at 100% -8%, var(--aurora-1), transparent 70%),
+    radial-gradient(700px 420px at 40% -20%, var(--aurora-3), transparent 70%),
+    radial-gradient(800px 480px at -5% 108%, var(--aurora-2), transparent 70%),
+    var(--content);
+}
+.wordmark svg { color: var(--accent); filter: drop-shadow(0 0 6px var(--glow-1)); }
+.page-title h2 { background: var(--neon-grad); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px var(--halo)); }
+.page-title span { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+
+/* Navigation */
+.nav:hover { background: var(--surface); }
+.nav.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 2px 0 0 var(--accent), 0 0 18px var(--halo); text-shadow: 0 0 10px var(--glow-1); }
+.nav.active svg { filter: drop-shadow(0 0 5px var(--glow-1)); }
+.nav.active .count { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.appearance button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 14px var(--halo); }
+.appearance button[aria-pressed=true] svg { filter: drop-shadow(0 0 5px var(--glow-1)); }
+
+/* Buttons */
+.record-button, .big-record:not(.stop) { background: linear-gradient(135deg, var(--rec-a), var(--rec-b)); color: white; box-shadow: inset 0 1px 0 #ffffff40, 0 6px 22px var(--glow-red); }
+.record-button:hover, .big-record:not(.stop):hover { filter: brightness(1.08); box-shadow: inset 0 1px 0 #ffffff40, 0 0 30px var(--glow-red); }
+.record-button.live, .big-record.stop { animation: neon-pulse 1.8s ease-in-out infinite; }
+.big-record.stop { box-shadow: 0 0 22px var(--glow-red); }
+@keyframes neon-pulse { 50% { box-shadow: inset 0 1px 0 #ffffff40, 0 0 34px var(--glow-red), 0 0 0 4px color-mix(in srgb, var(--rec-a) 18%, transparent); } }
+.btn.accent, .primary, .mini-play { background: var(--accent); color: var(--on-accent); box-shadow: 0 4px 18px var(--glow-1); }
+.btn.accent:hover, .primary:hover, .mini-play:hover { filter: brightness(1.06); box-shadow: 0 0 26px var(--glow-1); }
+.btn.danger.solid { background: var(--rec-a); box-shadow: 0 4px 16px var(--glow-red); }
+.play-circle { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.play-circle:hover { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 22px var(--glow-1); }
+.cite:hover, .menu-pop button:hover { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 14px var(--glow-1); }
+.segmented button.on, .settings .segmented button.on { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 14px var(--halo); }
+.switch:checked { background: var(--green); box-shadow: 0 0 14px var(--glow-green); }
+.search-field:focus-within, .text-input:focus, select.select:focus { box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--glow-1); }
+
+/* Cards */
+.list, .overview, .grouped, .record-stage, .transcript-lines, .backup-panel, .hero { border-color: var(--card-border); box-shadow: var(--shadow), inset 0 1px 0 light-dark(#ffffff, #ffffff0a); }
+.meeting-row:hover { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+.meeting-row.current { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.ask-card { border: 1px solid transparent; background: linear-gradient(var(--card), var(--card)) padding-box, var(--neon-grad) border-box; box-shadow: 0 0 28px var(--glow-3), var(--shadow); }
+.ask-card header svg { color: var(--accent-2); filter: drop-shadow(0 0 6px var(--glow-2)); }
+.hit strong, .time-link, .cite { color: var(--accent); text-shadow: 0 0 10px var(--halo); }
+.speaker-label { text-shadow: 0 0 10px var(--glow-3); }
+
+/* Badges and status */
+.badge.summary, .badge.transcript, .badge.recovered { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent), 0 0 12px color-mix(in srgb, currentColor 14%, transparent); }
+.status-dot.ok { box-shadow: 0 0 8px var(--glow-green); }
+.status-dot.warn { box-shadow: 0 0 8px color-mix(in srgb, var(--orange) 55%, transparent); }
+.kind-decision .marker, .kind-action .marker, .kind-question .marker, .kind-risk .marker { filter: drop-shadow(0 0 4px currentColor); }
+.notice.error { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent), 0 0 18px color-mix(in srgb, var(--red) 14%, transparent); }
+
+/* Recording, art and player */
+.timer { color: var(--text); text-shadow: 0 0 18px var(--glow-1); }
+.wave-art i { color: var(--accent); background: currentColor; box-shadow: 0 0 12px color-mix(in srgb, currentColor 60%, transparent); }
+.wave-art i:nth-child(-n+7) { color: var(--lagoon); background: currentColor; }
+.wave-art i:nth-child(n+15) { color: var(--accent-2); background: currentColor; }
+.mini-player, .mini-pill, .sheet, .menu-pop { box-shadow: inset 0 1px 0 var(--glass-border), var(--shadow-float); }
+.mini-pill-title i { box-shadow: 0 0 8px var(--glow-1); }
+.sheet-backdrop { background: light-dark(#14163124, #00000080); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+
+@media (prefers-reduced-motion: reduce) { .record-button.live, .big-record.stop { animation: none; } }
+@media (prefers-contrast: more) { .page-title h2 { background: none; color: var(--text); filter: none; } }
+
+/* Neon spectrum: each kind of thing gets its own hue instead of one accent everywhere.
+   Elements set --hue; the shared rules below light it up. White uses deeper versions of the same hues. */
+:root {
+  --c-cyan: light-dark(#0679b8, #2ee6ff);
+  --c-magenta: light-dark(#c81d8f, #ff3dce);
+  --c-lime: light-dark(#4a8500, #b4ff3d);
+  --c-amber: light-dark(#b06400, #ffb627);
+  --c-violet: light-dark(#7a35f0, #b98aff);
+  --c-coral: light-dark(#d2402c, #ff7a5c);
+  --c-mint: light-dark(#00916c, #3dffb0);
+  --c-sky: light-dark(#2f5ee8, #6aa6ff);
+  --hue: var(--accent);
+}
+
+/* Sidebar: one colour per destination */
+.sidebar-section > button.nav:nth-of-type(1) { --hue: var(--c-cyan); }
+.sidebar-section > button.nav:nth-of-type(2) { --hue: var(--c-amber); }
+.sidebar-section > button.nav:nth-of-type(3) { --hue: var(--c-coral); }
+.sidebar-section > div:nth-of-type(3n+1) > .nav { --hue: var(--c-lime); }
+.sidebar-section > div:nth-of-type(3n+2) > .nav { --hue: var(--c-mint); }
+.sidebar-section > div:nth-of-type(3n) > .nav { --hue: var(--c-magenta); }
+.sidebar-footer > .nav { --hue: var(--c-violet); }
+.nav svg { color: var(--hue); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--hue) 45%, transparent)); }
+.nav:hover { background: color-mix(in srgb, var(--hue) 9%, transparent); }
+.nav.active { color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); box-shadow: inset 2px 0 0 var(--hue), 0 0 18px color-mix(in srgb, var(--hue) 14%, transparent); text-shadow: 0 0 10px color-mix(in srgb, var(--hue) 50%, transparent); }
+.nav.active .count { color: var(--hue); background: color-mix(in srgb, var(--hue) 18%, transparent); }
+.appearance button:nth-child(1) { --hue: var(--c-sky); }
+.appearance button:nth-child(2) { --hue: var(--c-amber); }
+.appearance button:nth-child(3) { --hue: var(--c-violet); }
+.appearance button svg { color: var(--hue); }
+.appearance button[aria-pressed=true] { color: var(--hue); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 40%, transparent), 0 0 14px color-mix(in srgb, var(--hue) 18%, transparent); }
+.appearance button[aria-pressed=true] svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--hue) 60%, transparent)); }
+
+/* Toolbar and page header */
+.search-field > svg { color: var(--c-cyan); }
+.search-field:focus-within { box-shadow: 0 0 0 1px var(--c-cyan), 0 0 18px color-mix(in srgb, var(--c-cyan) 35%, transparent); }
+.toolbar .icon-btn[aria-label="Import audio or video"] { color: var(--c-magenta); }
+.toolbar .icon-btn[aria-label="Import audio or video"]:hover { background: color-mix(in srgb, var(--c-magenta) 14%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--c-magenta) 30%, transparent); }
+.page-title span { color: var(--c-lime); background: color-mix(in srgb, var(--c-lime) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-lime) 30%, transparent); }
+
+/* Day groups: coloured heading with a glowing dot */
+.scroll section:nth-of-type(4n+1) { --group: var(--c-cyan); }
+.scroll section:nth-of-type(4n+2) { --group: var(--c-magenta); }
+.scroll section:nth-of-type(4n+3) { --group: var(--c-amber); }
+.scroll section:nth-of-type(4n) { --group: var(--c-lime); }
+.group-label { display: flex; align-items: center; gap: 8px; color: var(--group, var(--text-2)); letter-spacing: .02em; }
+.group-label::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+
+/* Meeting rows cycle through the spectrum */
+.list > .meeting-row:nth-child(6n+1) { --hue: var(--c-cyan); }
+.list > .meeting-row:nth-child(6n+2) { --hue: var(--c-magenta); }
+.list > .meeting-row:nth-child(6n+3) { --hue: var(--c-lime); }
+.list > .meeting-row:nth-child(6n+4) { --hue: var(--c-amber); }
+.list > .meeting-row:nth-child(6n+5) { --hue: var(--c-violet); }
+.list > .meeting-row:nth-child(6n) { --hue: var(--c-coral); }
+.meeting-row .play-circle { color: var(--hue); background: color-mix(in srgb, var(--hue) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 35%, transparent), 0 0 12px color-mix(in srgb, var(--hue) 14%, transparent); }
+.meeting-row .play-circle:hover { color: var(--on-accent); background: var(--hue); box-shadow: 0 0 22px color-mix(in srgb, var(--hue) 55%, transparent); }
+.meeting-row:hover, .meeting-row.current { background: color-mix(in srgb, var(--hue) 7%, transparent); box-shadow: inset 3px 0 0 var(--hue); }
+.meeting-row:hover .chevron, .meeting-row.current .chevron { color: var(--hue); }
+.meeting-row:hover .meeting-main strong { text-shadow: 0 0 12px color-mix(in srgb, var(--hue) 40%, transparent); }
+
+/* Badges: one hue per state */
+.badge.summary { color: var(--c-violet); background: color-mix(in srgb, var(--c-violet) 13%, transparent); }
+.badge.transcript { color: var(--c-lime); background: color-mix(in srgb, var(--c-lime) 12%, transparent); }
+.badge.recovered { color: var(--c-amber); background: color-mix(in srgb, var(--c-amber) 13%, transparent); }
+
+/* Ask, citations and transcript moments cycle hues */
+.ask-card header svg { color: var(--c-magenta); }
+.hit:nth-of-type(5n+1), .cite:nth-child(5n+1) { --hue: var(--c-cyan); }
+.hit:nth-of-type(5n+2), .cite:nth-child(5n+2) { --hue: var(--c-magenta); }
+.hit:nth-of-type(5n+3), .cite:nth-child(5n+3) { --hue: var(--c-lime); }
+.hit:nth-of-type(5n+4), .cite:nth-child(5n+4) { --hue: var(--c-amber); }
+.hit:nth-of-type(5n), .cite:nth-child(5n) { --hue: var(--c-violet); }
+.hit strong, .cite { color: var(--hue); text-shadow: 0 0 10px color-mix(in srgb, var(--hue) 35%, transparent); }
+.hit { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--hue) 55%, transparent); border-radius: 4px 8px 8px 4px; }
+.hit:hover { background: color-mix(in srgb, var(--hue) 9%, transparent); box-shadow: inset 2px 0 0 var(--hue); }
+.cite { background: color-mix(in srgb, var(--hue) 12%, transparent); }
+.cite:hover { color: var(--on-accent); background: var(--hue); box-shadow: 0 0 14px color-mix(in srgb, var(--hue) 55%, transparent); text-shadow: none; }
+.transcript-lines time, .time-link { color: var(--c-sky); }
+.speaker-label { color: var(--c-magenta); text-shadow: 0 0 10px color-mix(in srgb, var(--c-magenta) 35%, transparent); }
+
+/* Meeting summary: decisions, actions, questions and risks each glow in their own colour */
+.kind-decision { --hue: var(--c-mint); }
+.kind-action { --hue: var(--c-cyan); }
+.kind-question { --hue: var(--c-amber); }
+.kind-risk { --hue: var(--c-coral); }
+.analysis-item .marker { color: var(--hue); }
+.analysis-item { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--hue, transparent) 70%, transparent); }
+.overview h3 svg { color: var(--c-violet); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c-violet) 50%, transparent)); }
+.section:nth-of-type(4n+1) h3 svg { color: var(--c-mint); }
+.section:nth-of-type(4n+2) h3 svg { color: var(--c-cyan); }
+.section:nth-of-type(4n+3) h3 svg { color: var(--c-amber); }
+.section:nth-of-type(4n) h3 svg { color: var(--c-coral); }
+.steps .done { color: var(--c-mint); }
+.steps .active { color: var(--c-cyan); text-shadow: 0 0 10px color-mix(in srgb, var(--c-cyan) 45%, transparent); }
+
+/* Status */
+.status-dot.ok { background: var(--c-mint); }
+.status-dot.warn { background: var(--c-amber); }
+.switch:checked { background: var(--c-mint); }
+.mini-track input, .mini-volume input { accent-color: var(--c-magenta); }
+.mini-pill-title i { background: linear-gradient(90deg, var(--c-cyan), var(--c-magenta)); }
+.section:has(.kind-decision) { --hue: var(--c-mint); }
+.section:has(.kind-action) { --hue: var(--c-cyan); }
+.section:has(.kind-question) { --hue: var(--c-amber); }
+.section:has(.kind-risk) { --hue: var(--c-coral); }
+.section:has(.analysis-item) > h3 { color: var(--hue); text-shadow: 0 0 10px color-mix(in srgb, var(--hue) 40%, transparent); }
+.section:has(.analysis-item) > h3 .num { color: var(--hue); opacity: .7; }
+.overview h3 { color: var(--c-violet); }
+.tabs .on, .segmented button.on { color: var(--c-cyan); }
