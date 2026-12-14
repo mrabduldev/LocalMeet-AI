@@ -69,3 +69,11 @@ Bundle disk usage fell from 1,923,660 to 1,296,556 KiB excluding user data and d
 - Freshly extracted pack: checksum verified, 78 native components pass strict signature checks, transcription matches the previous runtime word for word, speaker imports and the embedding worker pass.
 - Installed in the desktop app (ad-hoc signed): five models available; a 41-minute real meeting transcribed in 3 min 17 s and summarized by Qwen 2.5 7B in 2 min 22 s, with citations from 0:02 to 38:25. Ask declined the Salesforce/Procore ID question on the December 14 meeting with both the previous and the slim runtime, so that result is not caused by this change.
 - Local testing only; not Developer ID signed or notarized.
+
+## Smaller app and runtime download, December 15, 2026
+
+- App: slim builds now use the size-optimized release profile (`opt-level = "s"`, fat LTO, one codegen unit). `target/LocalMeet AI Release.app` is 11.2 MB on disk (was 30.4 MB); the executable is 8.6 MB (was 27 MB). Cargo's automatic strip is off because Xcode 27's `strip` corrupts proc-macro dylibs; the build script strips the finished executable. Launched on the real library: meetings list, meeting summary and Settings → AI Models (5 models installed) worked.
+- Runtime: `trim-runtime.py` also removes the unused `libpython3.12.dylib` (the executable is static), onnxruntime's separate dylib (the binding embeds it) and `hf_xet`. 468 MB unpacked (was 520 MB). Only those three items differ from the previous runtime.
+- Pack: `scripts/pack-runtime` writes `target/LocalMeet-runtime-arm64.tar.xz`, 61.7 MB (gzip was 167.6 MB), SHA-256 `73729676f05518072d35036a60b3d133c219959ceaa8207669e3e84349534066`, with `.sha256` and `.contents.txt`. Built-in `tar -xf` unpacked it in 5.5 s; the result matched the source folder exactly.
+- Checks on the new runtime: Distil-Whisper words and timestamps identical to the previous runtime on the 110 s fixture (322 words, same speed); WeSpeaker embedding identical; `check-knowledge` passed (answer, exact citation, abstention, stale-citation rejection); 14 Rust tests passed.
+- Local testing only; not Developer ID signed or notarized.

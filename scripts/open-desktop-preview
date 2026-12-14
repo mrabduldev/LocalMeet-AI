@@ -11,8 +11,11 @@ bridge_dir="$(mktemp -d "${TMPDIR:-/tmp}/localmeet-build.XXXXXX")"
 trap 'rm -r -- "$bridge_dir"' EXIT
 LOCALMEET_BRIDGE_OUTPUT="$bridge_dir/LocalMeet Capture Bridge.app" scripts/run-capture-bridge
 npm --prefix apps/desktop run build
+# Shipped builds (slim or with a runtime pack) use the optimized release profile; local previews stay debug.
+profile=debug
+[[ "${LOCALMEET_SLIM:-0}" == 1 || -n "${LOCALMEET_RUNTIME_PACK:-}" ]] && profile=release
 "$CARGO_HOME/bin/cargo" build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
-  --features desktop --bin localmeet-desktop
+  --features desktop --bin localmeet-desktop $([[ $profile == release ]] && print -- --release)
 bundle="${LOCALMEET_BUNDLE_OUTPUT:-$CARGO_TARGET_DIR/LocalMeet AI.app}"
 contents="$bundle/Contents"
 if [[ "${LOCALMEET_SLIM:-0}" == 1 ]]; then
@@ -35,7 +38,7 @@ cp services/ai-engine/local_ollama.py services/ai-engine/analyze.py services/ai-
 cp services/ai-engine/embed.py "$contents/Resources/ai/embed.py"
 cp services/ai-engine/transcribe.py "$contents/Resources/ai/transcribe.py"
 cp services/ai-engine/stitch_audio.py services/ai-engine/stitch_video.py services/ai-engine/render_media.py services/ai-engine/import_media.py services/ai-engine/speaker.py "$contents/Resources/ai/"
-cp "$CARGO_TARGET_DIR/debug/localmeet-desktop" "$contents/MacOS/"
+cp "$CARGO_TARGET_DIR/$profile/localmeet-desktop" "$contents/MacOS/"
 cp "$bridge_dir/LocalMeet Capture Bridge.app/Contents/MacOS/CaptureProbe" "$contents/MacOS/"
 cat > "$contents/Info.plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
@@ -77,7 +80,7 @@ paths = {
 Path(sys.argv[1]).write_text(json.dumps({key: str(path) for key, path in paths.items() if path.exists()}))
 PYCONFIG
 fi
-if [[ "${LOCALMEET_SLIM:-0}" == 1 ]]; then
+if [[ $profile == release ]]; then
   xcrun strip -x "$contents/MacOS/localmeet-desktop"
 fi
 scripts/sign-capture-helper "$contents/MacOS/CaptureProbe"

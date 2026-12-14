@@ -23,3 +23,12 @@ desktop-acceptance = ["desktop", "tauri/test"]
 name = "localmeet-desktop"
 path = "src/bin/desktop.rs"
 required-features = ["desktop"]
+
+# Shipped builds: size-optimized, whole-program. The app is UI and orchestration; inference runs in the runtime.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# Xcode 27's strip corrupts the proc-macro dylibs Cargo strips by default ("mis-aligned LINKEDIT string pool").
+# scripts/open-desktop-preview strips the finished executable instead.
+strip = false

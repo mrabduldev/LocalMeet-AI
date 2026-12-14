@@ -1,0 +1,18 @@
+#!/bin/zsh
+# Usage: scripts/pack-runtime RUNTIME_DIR OUTPUT.tar.xz
+# Archives a runtime folder as runtime/... with xz (about 60% smaller than gzip for this
+# content), then writes OUTPUT.sha256 and OUTPUT.contents.txt. Uses macOS's built-in tar.
+set -euo pipefail
+[[ $# == 2 && -d "$1" && "$2" == *.tar.xz ]] || { print -u2 "usage: scripts/pack-runtime RUNTIME_DIR OUTPUT.tar.xz"; exit 1; }
+[[ -x "$1/asr/bin/python" && -x "$1/speaker/bin/python" && -x "$1/ollama/ollama" ]] || { print -u2 "Invalid portable runtime folder."; exit 1; }
+[[ ! -e "$2" ]] || { print -u2 "$2 already exists."; exit 1; }
+source_dir="$(cd "$1" && pwd)"
+output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+name="$(basename "$source_dir")"
+tar --options xz:compression-level=9 -cJf "$output.part" -C "$(dirname "$source_dir")" -s "/^${name//./\\.}/runtime/" "$name"
+tar -tf "$output.part" > "$output.contents.txt"
+grep -qx "runtime/asr/bin/python" "$output.contents.txt" || { print -u2 "Archive layout check failed."; exit 1; }
+mv "$output.part" "$output"
+(cd "$(dirname "$output")" && shasum -a 256 "$(basename "$output")") > "$output.sha256"
+print "$output ($(stat -f %z "$output") bytes)"
+cat "$output.sha256"

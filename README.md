@@ -119,7 +119,7 @@ The Local models page lists the pinned artifact size and runtime readiness, and 
 
 ## Portable local test build (Apple Silicon)
 
-Run `scripts/package-runtime` to assemble the pinned standalone Python, isolated inference packages, relocatable FFmpeg libraries and local Ollama from the configured development machine; the command prints the runtime folder. Use `LOCALMEET_RUNTIME_PACK=/absolute/runtime LOCALMEET_BUNDLE_OUTPUT="/absolute/LocalMeet AI.app" LOCALMEET_NO_LAUNCH=1 scripts/open-desktop-preview`. The app reads its bundled tools by relative path. Models are installed separately from the curated Local models page. Run `scripts/build-local-dmg APP_PATH NEW_DMG_PATH` to create and verify a local disk image. The current bundled MLX, Ollama and FFmpeg components require newer OS versions, with the highest arm64 declaration macOS 27.0. The application's packaged minimum reflects this; OS 15 compatibility and Developer ID signing/notarization remain release gates. Do not distribute the ad-hoc signed test build as a public release.
+Run `scripts/package-runtime` to assemble the pinned standalone Python, isolated inference packages, relocatable FFmpeg libraries and local Ollama from the configured development machine; the command prints the runtime folder. Run `scripts/pack-runtime RUNTIME_DIR target/LocalMeet-runtime-arm64.tar.xz` to archive it with a checksum and contents list. Slim and runtime-pack app builds use the size-optimized release profile. Use `LOCALMEET_RUNTIME_PACK=/absolute/runtime LOCALMEET_BUNDLE_OUTPUT="/absolute/LocalMeet AI.app" LOCALMEET_NO_LAUNCH=1 scripts/open-desktop-preview`. The app reads its bundled tools by relative path. Models are installed separately from the curated Local models page. Run `scripts/build-local-dmg APP_PATH NEW_DMG_PATH` to create and verify a local disk image. The current bundled MLX, Ollama and FFmpeg components require newer OS versions, with the highest arm64 declaration macOS 27.0. The application's packaged minimum reflects this; OS 15 compatibility and Developer ID signing/notarization remain release gates. Do not distribute the ad-hoc signed test build as a public release.
 
 Recording Studio now supports optional system audio, camera and microphone alongside required screen/window capture, selected hardware devices, and native pause/resume that excludes paused intervals from the persisted timeline. The pre-start configuration is fixed throughout one recording; physical device changes and live pause sync remain acceptance gates.
 
@@ -135,8 +135,8 @@ LOCALMEET_SLIM=1 LOCALMEET_NO_LAUNCH=1 \
 ```
 
 For local AI, file import, and continuous media rendering, download the
-matching Apple silicon runtime pack separately. With LocalMeet closed, extract
-the pack and place its `runtime` directory in
+matching Apple silicon runtime pack (`LocalMeet-runtime-arm64.tar.xz`) separately. With LocalMeet
+closed, extract it with `tar -xf LocalMeet-runtime-arm64.tar.xz` and place its `runtime` directory in
 `~/Library/Application Support/dev.localmeet.desktop/`. The runtime directory
 should contain `asr`, `speaker`, `ollama`, `python`, and `tools`. Reopen
 LocalMeet, then use Settings → Models to download the models you want.

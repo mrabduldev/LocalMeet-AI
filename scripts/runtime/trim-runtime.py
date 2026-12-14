@@ -7,6 +7,7 @@ Usage: python3.12 scripts/runtime/trim-runtime.py RUNTIME_DIR
   and the quantize tool (models are downloaded already quantized).
 - Drops Tk/Tcl, IDLE, pip, the stdlib test suite and package test folders.
 - Drops sympy/mpmath, which are optional for onnxruntime and unused for inference.
+- Drops libpython (the executable is static), onnxruntime's unused separate dylib and hf_xet.
 
 Run sign-runtime.py afterwards: thinning invalidates existing signatures.
 """
@@ -30,6 +31,8 @@ REMOVE = [
     "python/lib/python3.12/test", "python/lib/python3.12/lib2to3",
     "python/lib/python3.12/site-packages",
     "python/lib/python3.12/lib-dynload/_tkinter.cpython-312-darwin.so",
+    # The python executable is statically linked; no extension module links libpython.
+    "python/lib/libpython3.12.dylib",
 ]
 REMOVE_GLOBS = [
     "python/lib/itcl*", "python/lib/tk*", "python/lib/tcl*",
@@ -41,6 +44,10 @@ REMOVE_GLOBS = [
     "*/site/sympy", "*/site/sympy-*.dist-info", "*/site/mpmath", "*/site/mpmath-*.dist-info",
     "*/site/isympy.py", "*/site/bin",
     "asr/site/mlx/include", "asr/site/mlx/share", "*/site/build",
+    # onnxruntime's Python binding embeds the runtime; nothing loads the separate dylib.
+    "speaker/site/onnxruntime/capi/libonnxruntime.*.dylib",
+    # Hugging Face upload/download accelerator; LocalMeet installs models itself, with checksums.
+    "asr/site/hf_xet", "asr/site/hf_xet-*.dist-info",
 ]
 # numba, llvmlite and scipy serve only mlx_whisper word timing (~200 MB);
 # drop them once patch-mlx-whisper-timing.py has made it numpy-only.
