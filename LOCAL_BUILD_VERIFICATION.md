@@ -60,3 +60,12 @@ The ad-hoc signed preview is in `target/LocalMeet AI Menu Bar.app`. The isolated
 The desktop build and signature checks passed. Three provider/consent tests, eight capture tests and one transcript edit test passed. Native menu clicks during recording and an administrator-approved reset via Settings remain unverified. The earlier command-line reset used the same service and restored microphone input.
 
 Bundle disk usage fell from 1,923,660 to 1,296,556 KiB excluding user data and downloaded weights. Both Distil Whisper Large v3 and Whisper Large v3 produced six timed words from the test system track in the trimmed runtime. Existing user libraries and earlier app bundles are separate.
+
+## Slim runtime pack, December 15, 2026
+
+`target/LocalMeet-runtime-arm64.tar.gz`, 175.8 MB (was 391 MB), SHA-256 `3118635ae0880529327e45ebc4a4ea822d03d24610fb41d6cb6ea4b009dd19fb`, 520 MB unpacked (was 1,226 MB). Built by `scripts/package-runtime`, which now trims unused files (`scripts/runtime/trim-runtime.py`) and makes `mlx_whisper` word timing numpy-only (`scripts/runtime/patch-mlx-whisper-timing.py`). Removed: Ollama's MLX engine, Intel slices and Intel-only libraries, the quantizer, Tk/IDLE/pip, sympy/mpmath, numba/llvmlite/scipy and package test suites. Bytecode is precompiled. The previous pack is kept in `target/runtime-pack-before-trim/`.
+
+- Numpy timing matched numba/scipy exactly on 400 DTW and 1,200 median-filter cases. Distil-Whisper and Whisper Large v3 produced identical words and timestamps on a 110 s English fixture (322 words) and a Spanish auto-detect fixture (27 words).
+- Freshly extracted pack: checksum verified, 78 native components pass strict signature checks, transcription matches the previous runtime word for word, speaker imports and the embedding worker pass.
+- Installed in the desktop app (ad-hoc signed): five models available; a 41-minute real meeting transcribed in 3 min 17 s and summarized by Qwen 2.5 7B in 2 min 22 s, with citations from 0:02 to 38:25. Ask declined the Salesforce/Procore ID question on the December 14 meeting with both the previous and the slim runtime, so that result is not caused by this change.
+- Local testing only; not Developer ID signed or notarized.
