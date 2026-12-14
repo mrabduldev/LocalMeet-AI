@@ -1,0 +1,55 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+archive="$PWD/.dev/runtime-downloads/cpython-3.12.14-arm64.tar.gz"
+mkdir -p "$archive:h"
+if [[ ! -f "$archive" ]]; then
+  curl -fsSL --retry 2 --connect-timeout 15 'https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-aarch64-apple-darwin-install_only.tar.gz' -o "$archive.part"
+  [[ "$(shasum -a256 "$archive.part" | cut -d' ' -f1)" == '9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277' ]] || exit 1
+  mv "$archive.part" "$archive"
+fi
+[[ "$(shasum -a256 "$archive" | cut -d' ' -f1)" == '9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277' ]] || exit 1
+runtime="$(mktemp -d "$PWD/.dev/portable-runtime.XXXXXX")"
+tar -xzf "$archive" -C "$runtime"
+for profile in asr speaker; do
+  mkdir -p "$runtime/$profile/bin" "$runtime/$profile/site"
+  exclusions=()
+  if [[ "$profile" == asr ]]; then exclusions+=(--exclude-from=scripts/runtime/asr-excludes.txt); fi
+  rsync -a "${exclusions[@]}" --exclude='__pycache__' --exclude='*.pyc' --exclude='_virtualenv.pth' ".dev/$profile-venv/lib/python3.12/site-packages/" "$runtime/$profile/site/"
+  cat > "$runtime/$profile/bin/python" <<'WRAPPER'
+#!/bin/sh
+set -eu
+profile="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
+runtime="$(CDPATH='' cd -- "$profile/.." && pwd)"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$profile/site"
+export PATH="$runtime/tools:/usr/bin:/bin"
+unset PYTHONHOME
+exec "$runtime/python/bin/python3.12" -B -s "$@"
+WRAPPER
+  chmod +x "$runtime/$profile/bin/python"
+done
+python3.12 scripts/runtime/vendor-ffmpeg.py "$runtime/tools"
+mkdir -p "$runtime/ollama"
+# Copy only the CLI, runners, dynamic libraries and their accompanying notices.
+for file in /Applications/Ollama.app/Contents/Resources/{ollama,llama-server,llama-quantize,*.dylib,*.so,mlx_metal_v3,mlx_metal_v4,*LICENSE*,*NOTICE*}; do
+  [[ -e "$file" ]] && cp -RP "$file" "$runtime/ollama/"
+done
+"$runtime/tools/ffmpeg" -version | head -1
+"$runtime/asr/bin/python" -c 'import mlx_whisper; print("Relocatable ASR Python import passed")'
+"$runtime/speaker/bin/python" -c 'import onnxruntime, kaldi_native_fbank; print("Relocatable speaker Python import passed")'
+"$runtime/ollama/ollama" --version
+python3.12 - "$runtime" <<'PYMANIFEST'
+from pathlib import Path
+import json, subprocess, sys
+root = Path(sys.argv[1])
+manifest = {"python": {"version": "3.12.14", "release": "20260924", "archiveSha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277"}}
+for profile in ("asr", "speaker"):
+    packages = subprocess.check_output([str(root/profile/"bin/python"), "-c",
+        "import importlib.metadata as m,json; print(json.dumps(sorted((d.metadata['Name'], d.version) for d in m.distributions())))"], text=True)
+    manifest[profile] = json.loads(packages)
+manifest["ffmpeg"] = subprocess.check_output([str(root/"tools/ffmpeg"), "-version"], text=True).splitlines()[0]
+(root/"runtime-manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+PYMANIFEST
+print "Runtime: $runtime"

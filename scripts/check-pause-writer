@@ -1,0 +1,43 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+folder="$(mktemp -d "$PWD/.dev/pause-writer.XXXXXX")"
+xcrun swiftc -target arm64-apple-macos15.0 spikes/capture-bridge/{PauseTimeline,LiveSegmentWriter,FixtureTrack}.swift spikes/fixtures/{SyntheticAudio,NativeFiles}.swift spikes/pause-writer/main.swift -o "$folder/check"
+"$folder/check" "$folder/segments" "${@}"
+python3.12 - "$folder/segments" "${@}" <<'PY'
+import json, pathlib, subprocess, sys
+root=pathlib.Path(sys.argv[1])
+manifests=[json.loads((root/f'group-{i}/group.json').read_text()) for i in range(2)]
+assert all(m['timelineHostZero']==100 for m in manifests)
+sources=('screen','system_audio') if '--screen-system' in sys.argv else ('screen','system_audio','camera','microphone')
+assert all(m['selectedSources']==list(sources) for m in manifests)
+for m in manifests:
+    assert len(m['tracks'])==len(sources)
+    for track in m['tracks']:
+        assert 100 <= track['firstHostPTS'] <= track['lastHostPTS'] <= 104.8
+        subprocess.run(['ffmpeg','-v','error','-xerror','-i',str(root/f"group-{m['sequence']}"/track['file']),'-f','null','-'],check=True)
+for kind in sources:
+    first=next(t for t in manifests[0]['tracks'] if t['source']==kind)
+    second=next(t for t in manifests[1]['tracks'] if t['source']==kind)
+    assert second['firstHostPTS']-first['lastHostPTS'] < .1
+    expected=120 if kind in ('screen','camera') else (470 if kind=='system_audio' and '--audio-gap' in sys.argv else 480)
+    assert first['buffers']+second['buffers']==expected
+print('All selected original files decoded; manifest timeline remained continuous across a four-second exclusion.')
+PY
+if [[ " ${*} " == *" --audio-gap "* ]]; then
+  mkdir "$folder/run"
+  mv "$folder/segments" "$folder/run/segments"
+  python3.12 services/ai-engine/stitch_audio.py "$folder/run" "$folder/audio"
+  python3.12 - "$folder/audio" <<'PY'
+import pathlib,json,sys,wave
+d=pathlib.Path(sys.argv[1]); report=json.loads((d/'report.json').read_text())
+system=next(x for x in report if x['source']=='system_audio')
+assert system['declaredGapSamples']==4800
+with wave.open(str(d/'system_audio.wav')) as wav:
+    wav.setpos(36000)
+    assert wav.readframes(4800)==bytes(4800*4)
+print('Declared 100 ms missing interval reconstructed only in derivative as 4,800 silent samples.')
+PY
+fi
+print "Fixture: $folder"

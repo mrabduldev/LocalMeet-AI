@@ -1,0 +1,16 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+folder="$PWD/.dev/speaker-models"
+model="$folder/voxceleb_resnet34_LM.onnx"
+fingerprint="7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068"
+mkdir -p "$folder"
+if [[ ! -x "$PWD/.dev/speaker-venv/bin/python" ]]; then python3.12 -m venv .dev/speaker-venv; fi
+.dev/speaker-venv/bin/python -m pip install 'onnxruntime==1.23.2' 'kaldi-native-fbank==1.22.3' 'numpy==2.2.6'
+if [[ ! -f "$model" ]]; then
+  curl -fsSL --retry 2 --connect-timeout 15 -C - -o "$model.part" 'https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx'
+  [[ "$(shasum -a256 "$model.part" | cut -d' ' -f1)" == "$fingerprint" ]] || exit 1
+  mv "$model.part" "$model"
+fi
+[[ "$(shasum -a256 "$model" | cut -d' ' -f1)" == "$fingerprint" ]] || exit 1
+print "Verified WeSpeaker model (CC BY 4.0): $model"

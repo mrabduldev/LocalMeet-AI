@@ -1,0 +1,9 @@
+{
+  "name": "localmeet-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "tsc --noEmit && vite build" },
+  "dependencies": { "@tauri-apps/api": "^2", "react": "^19", "react-dom": "^19", "lucide-react": "^0.577" },
+  "devDependencies": { "@types/react": "^19", "@types/react-dom": "^19", "typescript": "^5", "vite": "^7" }
+}

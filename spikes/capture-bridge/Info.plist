@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.localmeet.capture-bridge-spike</string>
+  <key>CFBundleName</key>
+  <string>LocalMeet Capture Bridge</string>
+  <key>CFBundleExecutable</key>
+  <string>capture-bridge-spike</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+  <key>NSCameraUsageDescription</key>
+  <string>LocalMeet uses the selected camera for local recordings.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>LocalMeet records computer and call audio into a separate local track when you record without the screen.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>LocalMeet uses the selected microphone for local recordings.</string>
+</dict>
+</plist>

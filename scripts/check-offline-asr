@@ -1,0 +1,31 @@
+#!/bin/zsh
+set -euo pipefail
+
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+python_bin="${LOCALMEET_ASR_PYTHON:-$PWD/.dev/asr-venv/bin/python}"
+model_dir="${LOCALMEET_ASR_MODEL:-$PWD/.dev/asr-models/whisper-tiny-en}"
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != bridge ) ]]; then
+  print -u2 'Usage: scripts/check-offline-asr [bridge]'
+  exit 2
+fi
+trial="$(mktemp -d "$PWD/.dev/offline-asr.XXXXXX")"
+cat > "$trial/reference.txt" <<'TEXT'
+The team reviewed the recording pipeline this morning. We agreed to keep every original file on this computer. The next step is to test automatic recovery after an unexpected shutdown. Please write down any issue you find during the test.
+TEXT
+/usr/bin/say -v Samantha -r 170 -f "$trial/reference.txt" -o "$trial/generated.aiff"
+ffmpeg -v error -nostdin -i "$trial/generated.aiff" -af 'apad=pad_dur=0.35' -ac 1 -ar 16000 "$trial/fixture.wav"
+profile='(version 1) (allow default) (deny network*)'
+"$python_bin" spikes/offline-asr/network-check.py "$profile"
+if [[ $# -eq 1 ]]; then
+  export LOCALMEET_ASR_PYTHON="$python_bin" LOCALMEET_ASR_MODEL="$model_dir"
+  export LOCALMEET_ASR_FIXTURE="$trial/fixture.wav" LOCALMEET_ASR_REFERENCE="$trial/reference.txt"
+  export CARGO_HOME="${CARGO_HOME:-$PWD/.dev/cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$PWD/.dev/rustup}"
+  export CARGO_TARGET_DIR="$PWD/target" HF_HOME="$PWD/.dev/asr-hf-cache"
+  "$CARGO_HOME/bin/cargo" test --offline --locked --manifest-path spikes/python-bridge/Cargo.toml     transcribes_with_real_offline_worker -- --ignored --nocapture
+  exit 0
+fi
+HF_HOME="$PWD/.dev/asr-hf-cache" HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+  /usr/bin/sandbox-exec -p "$profile" "$python_bin" spikes/offline-asr/benchmark.py \
+  "$trial/fixture.wav" "$trial/reference.txt" "$model_dir" "$trial/report.json"
+printf 'Offline benchmark report: %s/report.json\n' "$trial"

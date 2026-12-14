@@ -1,0 +1,11 @@
+/torch/
+/torch-*.dist-info/
+/torchgen/
+/functorch/
+/sympy/
+/sympy-*.dist-info/
+/mpmath/
+/mpmath-*.dist-info/
+/networkx/
+/networkx-*.dist-info/
+/mlx_whisper/torch_whisper.py

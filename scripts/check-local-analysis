@@ -1,0 +1,12 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_HOME="${CARGO_HOME:-$PWD/.dev/cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$PWD/.dev/rustup}"
+export CARGO_TARGET_DIR="$PWD/target"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+export CARGO_NET_OFFLINE=true
+model="$PWD/.dev/generation-models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+[[ -f "$model" ]] || { print -u2 "Install the pinned generation model first with scripts/install-generation-model."; exit 1; }
+fixture="$(mktemp -d "$PWD/.dev/analysis-worker.XXXXXX")"
+"$CARGO_HOME/bin/cargo" run --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --bin check-analysis-worker -- "$fixture/library.sqlite" "$PWD/.dev/asr-venv/bin/python" "$PWD/services/ai-engine/analyze.py" "$model" /usr/local/bin/ollama
+print "Fixture: $fixture"

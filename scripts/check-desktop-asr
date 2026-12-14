@@ -1,0 +1,68 @@
+#!/bin/zsh
+set -euo pipefail
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+export CARGO_HOME="${CARGO_HOME:-$PWD/.dev/cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$PWD/.dev/rustup}" CARGO_TARGET_DIR="$PWD/target"
+"$CARGO_HOME/bin/cargo" build --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --bin run-local-asr --bin project-recording
+scratch="$(mktemp -d "$PWD/.dev/desktop-asr.XXXXXX")"
+printf '%s\n' 'The team reviewed the recording pipeline this morning. We agreed to keep every original file on this computer. The next step is to test automatic recovery after an unexpected shutdown. Please write down any issue you find during the test.' > "$scratch/reference.txt"
+say -v Samantha -r 170 -f "$scratch/reference.txt" -o "$scratch/generated.aiff"
+mkdir -p "$scratch/recording/segments/group-0"
+group="$scratch/recording/segments/group-0"
+ffmpeg -v error -nostdin -i "$scratch/generated.aiff" -af 'apad=pad_dur=0.35' -ac 1 -ar 48000 "$scratch/fixture.wav"
+ffmpeg -v error -nostdin -i "$scratch/fixture.wav" -c:a aac "$group/microphone.m4a"
+cp "$group/microphone.m4a" "$group/system_audio.m4a"
+ffmpeg -v error -nostdin -f lavfi -i 'color=c=darkgreen:s=160x90:r=30:d=14' -c:v libx264 -pix_fmt yuv420p "$group/screen.mov"
+cp "$group/screen.mov" "$group/camera.mov"
+python3.12 - "$group" "$scratch/fixture.wav" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+import wave
+
+group = Path(sys.argv[1])
+with wave.open(sys.argv[2], "rb") as wav:
+    duration = wav.getnframes() / wav.getframerate()
+tracks = []
+for source, filename in [
+    ("screen", "screen.mov"), ("camera", "camera.mov"),
+    ("microphone", "microphone.m4a"), ("system_audio", "system_audio.m4a"),
+]:
+    track = {"source": source, "file": filename, "firstHostPTS": 0.0, "lastHostPTS": duration - 0.01}
+    if filename.endswith(".m4a"):
+        track["validHostEndPTS"] = duration
+    track["sha256"] = hashlib.sha256((group / filename).read_bytes()).hexdigest()
+    tracks.append(track)
+(group / "group.json").write_text(json.dumps({"sequence": 0, "timelineHostZero": 0.0, "tracks": tracks}))
+PY
+db="$scratch/library.sqlite"
+target/debug/project-recording "$db" generated "$scratch/recording"
+job_args=("$db" generated "$PWD/.dev/asr-venv/bin/python" "$PWD/.dev/asr-models/whisper-tiny-en" "$PWD/services/ai-engine/transcribe.py" "$PWD/spikes/capture-bridge/stitch-audio.py" "$scratch/work")
+target/debug/run-local-asr "${job_args[@]}" --cancel
+set +e
+target/debug/run-local-asr "${job_args[@]}" --abandon
+abandoned=$?
+set -e
+[[ "$abandoned" == 70 ]]
+target/debug/run-local-asr "${job_args[@]}"
+target/debug/run-local-asr "${job_args[@]}"
+python3.12 - "$db" "$scratch/reference.txt" <<'PY'
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute("SELECT status,policy,count(*) FROM ai_jobs").fetchone() == ("completed", "local_only", 1)
+    assert db.execute("SELECT event FROM processing_history ORDER BY id").fetchall() == [("cancelled",), ("paused",), ("completed",)]
+    assert db.execute("SELECT count(*) FROM transcripts").fetchone() == (1,)
+    rows = db.execute("SELECT text FROM transcript_segments ORDER BY start_us").fetchall()
+    actual = " ".join(row[0] for row in rows)
+    expected = Path(sys.argv[2]).read_text()
+    assert re.findall(r"[a-z]+", actual.lower()) == re.findall(r"[a-z]+", expected.lower()), actual
+    assert db.execute("SELECT count(*) FROM transcript_words").fetchone() == (40,)
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+print("Recorded fixture transcribed offline with 40 expected timed words and one durable job.")
+PY
+printf 'Desktop ASR fixture: %s\n' "$scratch"

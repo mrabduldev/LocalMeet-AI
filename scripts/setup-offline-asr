@@ -1,0 +1,22 @@
+#!/bin/zsh
+set -euo pipefail
+
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+mkdir -p .dev
+if [[ ! -x .dev/asr-venv/bin/python ]]; then
+  uv venv --python "$(command -v python3.12)" .dev/asr-venv
+fi
+UV_CACHE_DIR="$PWD/.dev/asr-uv-cache" uv pip install --python .dev/asr-venv/bin/python 'mlx-whisper==0.4.3'
+HF_HOME="$PWD/.dev/asr-hf-cache" HF_HUB_DISABLE_IMPLICIT_TOKEN=1 .dev/asr-venv/bin/python - <<'PY'
+from huggingface_hub import snapshot_download
+
+path = snapshot_download(
+    "mlx-community/whisper-tiny.en-mlx",
+    revision="5f4dafbb28e62a53c1b10426ff7eed36ca733bf7",
+    allow_patterns=["config.json", "weights.npz"],
+    local_dir=".dev/asr-models/whisper-tiny-en",
+    token=False,
+)
+print(path)
+PY

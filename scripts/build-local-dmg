@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bundle="${1:-$PWD/target/LocalMeet AI Portable.app}"
+output="${2:-$PWD/target/LocalMeet-AI-arm64-local.dmg}"
+[[ -d "$bundle" && ! -e "$output" ]] || { print -u2 "Input bundle missing or output already exists."; exit 1; }
+codesign --verify --deep --strict "$bundle"
+stage="$(mktemp -d "$PWD/.dev/dmg-stage.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+ditto "$bundle" "$stage/LocalMeet AI.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -volname "LocalMeet AI" -srcfolder "$stage" -format UDZO "$output"
+for attempt in 1 2 3 4 5; do
+  if hdiutil verify "$output"; then break; fi
+  [[ "$attempt" != 5 ]] || exit 1
+  sleep 2
+done
+print "Local unsigned-distribution (ad-hoc app signature) image: $output"

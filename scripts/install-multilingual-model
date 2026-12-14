@@ -1,0 +1,19 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+folder="$PWD/.dev/asr-models/whisper-tiny"
+base='https://huggingface.co/mlx-community/whisper-tiny-mlx/resolve/6caf9c55601caafbe6508a8b0d216bdf4783c4e8'
+mkdir -p "$folder"
+if [[ ! -f "$folder/config.json" ]]; then
+  curl -fsSL --retry 2 --max-time 30 "$base/config.json" -o "$folder/config.json.part"
+  [[ "$(shasum -a256 "$folder/config.json.part" | cut -d' ' -f1)" == 'aaff20ce8f69beddee3fe0cc1e08f4e92f58586cb9f12ba00a6f73cbfec1cb1c' ]] || exit 1
+  mv "$folder/config.json.part" "$folder/config.json"
+fi
+if [[ ! -f "$folder/weights.npz" ]]; then
+  curl -fsSL --retry 2 --connect-timeout 15 -C - "$base/weights.npz" -o "$folder/weights.npz.part"
+  [[ "$(shasum -a256 "$folder/weights.npz.part" | cut -d' ' -f1)" == '0e03a5993d6eea43b07ee2dcc772b0e4cef5bb227257dacc24bf289387d49186' ]] || exit 1
+  mv "$folder/weights.npz.part" "$folder/weights.npz"
+fi
+[[ "$(shasum -a256 "$folder/config.json" | cut -d' ' -f1)" == 'aaff20ce8f69beddee3fe0cc1e08f4e92f58586cb9f12ba00a6f73cbfec1cb1c' ]] || exit 1
+[[ "$(shasum -a256 "$folder/weights.npz" | cut -d' ' -f1)" == '0e03a5993d6eea43b07ee2dcc772b0e4cef5bb227257dacc24bf289387d49186' ]] || exit 1
+print "Verified multilingual Whisper model: $folder"

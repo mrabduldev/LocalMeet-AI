@@ -1,0 +1,11 @@
+#!/bin/zsh
+set -euo pipefail
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+mkdir -p .dev
+trial="$(mktemp -d "$PWD/.dev/native-groups.XXXXXX")"
+xcrun swiftc -target arm64-apple-macos15.0 spikes/native-track-groups/main.swift \
+  spikes/fixtures/NativeFiles.swift spikes/fixtures/SyntheticAudio.swift \
+  spikes/capture-bridge/FixtureTrack.swift -o "$trial/native-groups"
+python3.12 spikes/native-track-groups/check.py "$trial/native-groups" "$trial"

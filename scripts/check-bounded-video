@@ -1,0 +1,27 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source_root="${1:?usage: check-bounded-video PATH_TO_FOUR_TRACK_PAUSE_FIXTURE}"
+fixture="$(mktemp -d "$PWD/.dev/bounded-video.XXXXXX")"
+# Reuse genuine encoded native fixture files, but construct a longer synthetic timeline.
+python3.12 - "$source_root" "$fixture" <<'PY'
+from pathlib import Path
+import json, shutil, sys
+source, target = map(Path, sys.argv[1:])
+for i in range(34):
+    src = source / "segments" / f"group-{i%2}"
+    dst = target / "segments" / f"group-{i}"
+    shutil.copytree(src, dst)
+    m = json.loads((src/"group.json").read_text())
+    m["sequence"] = i
+    for track in m["tracks"]:
+        for key in ("firstHostPTS", "lastHostPTS", "validHostEndPTS"):
+            if key in track:
+                track[key] += (i//2)*4.8
+    (dst/"group.json").write_text(json.dumps(m))
+PY
+python3.12 services/ai-engine/stitch_video.py "$fixture" "$fixture/output"
+for track in screen camera; do
+    ffmpeg -v error -xerror -i "$fixture/output/$track.mov" -f null -
+done
+print "Fixture: $fixture, 34 groups per video, 3 batches"

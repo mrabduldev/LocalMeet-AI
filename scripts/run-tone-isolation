@@ -1,0 +1,158 @@
+#!/bin/zsh
+set -euo pipefail
+
+if [[ $# -ne 1 || ( "$1" != camera && "$1" != mic && "$1" != devices && "$1" != files && "$1" != preview && "$1" != optical && "$1" != final && "$1" != segments && "$1" != segment-interruption && "$1" != segment-soak && "$1" != segments-sync && "$1" != segments-sync-slow ) ]]; then
+  print -u2 'Usage: scripts/run-tone-isolation camera|mic|devices|files|preview|optical|final|segments|segment-interruption|segment-soak|segments-sync|segments-sync-slow'
+  exit 2
+fi
+mode="$1"
+final_gate=false
+segment_sync=false
+slow_sync=false
+if [[ "$mode" == segments-sync-slow ]]; then
+  mode=sync-slow
+  slow_sync=true
+  segment_sync=true
+elif [[ "$mode" == segments-sync ]]; then
+  mode=segments
+  segment_sync=true
+fi
+if [[ "$mode" == final ]]; then
+  mode=optical
+  final_gate=true
+fi
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+target_dir="${CARGO_TARGET_DIR:-$project_dir/target}"
+scripts/run-capture-bridge
+
+fixture="$target_dir/LocalMeet Tone Fixture.app"
+contents="$fixture/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources" "$project_dir/.dev"
+cp spikes/tone-fixture/Info.plist "$contents/"
+xcrun swiftc -target arm64-apple-macos15.0 spikes/tone-fixture/main.swift -o "$contents/MacOS/ToneFixture"
+ffmpeg -y -v error -f lavfi -i 'sine=frequency=440:duration=5' -af 'volume=0.25' "$contents/Resources/tone.wav"
+if [[ "$mode" == files || "$mode" == preview || "$mode" == optical || "$segment_sync" == true ]]; then
+  ffmpeg -y -v error -f lavfi -i 'sine=frequency=880:duration=0.25' -af 'volume=0.25' "$contents/Resources/marker.wav"
+fi
+if [[ "$slow_sync" == true ]]; then
+  # Single precomputed cue stream: 440 Hz base plus exactly spaced 880 Hz bursts.
+  python3.12 scripts/runtime/generate-sync-tone.py "$contents/Resources/sync-tone.wav"
+fi
+codesign --force --sign - "$fixture"
+codesign --verify --strict "$fixture"
+
+# Previous probe runs can leave their timed fixture open. Reap only our exact binaries.
+python3.12 - "$contents/MacOS/ToneFixture" "$project_dir/.dev/LocalMeet Tone Fixture.app/Contents/MacOS/ToneFixture" <<'PYFIXTURE'
+from pathlib import Path
+import os
+import signal
+import subprocess
+import sys
+import time
+
+fixtures = {str(Path(path).resolve()) for path in sys.argv[1:]}
+
+def running():
+    rows = subprocess.check_output(["ps", "-axo", "pid=,comm="], text=True).splitlines()
+    pairs = (row.strip().split(maxsplit=1) for row in rows)
+    return {int(pid) for pid, command in pairs if command in fixtures}
+
+for pid in running():
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+deadline = time.monotonic() + 3
+while running():
+    if time.monotonic() >= deadline:
+        sys.exit("Could not close the earlier LocalMeet tone fixture.")
+    time.sleep(0.05)
+PYFIXTURE
+
+if [[ "$mode" == preview ]]; then
+  open -n "$fixture" --args --sync-markers
+  open -n "$target_dir/LocalMeet Capture Bridge.app" --args --preview-camera
+  exit 0
+fi
+
+trial_dir="$(mktemp -d "$project_dir/.dev/$mode-isolation.XXXXXX")"
+if [[ "$mode" == segment-soak ]]; then
+  open -n "$fixture" --args --soak
+elif [[ "$slow_sync" == true ]]; then
+  open -n "$fixture" --args --reflected-light --slow-sync
+elif [[ "$mode" == optical || "$segment_sync" == true ]]; then
+  open -n "$fixture" --args --reflected-light
+elif [[ "$mode" == files ]]; then
+  open -n "$fixture" --args --sync-markers
+else
+  open -n "$fixture"
+fi
+open -n -W --stdout "$trial_dir/stdout.log" --stderr "$trial_dir/stderr.log" \
+  "$target_dir/LocalMeet Capture Bridge.app" --args "--record-with-$mode" "$trial_dir/fixture.mp4"
+cat "$trial_dir/stdout.log" "$trial_dir/stderr.log"
+if [[ "$mode" == segment-interruption ]]; then
+  segments="$trial_dir/segments"
+  echo "Live interruption fixture: $trial_dir"
+  rg -q "Injecting SIGKILL after two committed groups." "$trial_dir/stdout.log"
+  probe="$target_dir/LocalMeet Capture Bridge.app/Contents/MacOS/capture-bridge-spike"
+  first="$("$probe" --recover-live-segments "$segments")"
+  echo "$first"
+  [[ "$first" == "Recovered 2 complete live groups; quarantined 1." ]]
+  second="$("$probe" --recover-live-segments "$segments")"
+  echo "$second"
+  [[ "$second" == "Recovered 2 complete live groups; quarantined 0." ]]
+  python3.12 spikes/capture-bridge/check-live-segments.py "$trial_dir" 2
+  exit 0
+fi
+if [[ ! -s "$trial_dir/fixture.mp4" ]]; then
+  print -u2 "No fixture recorded. Logs: $trial_dir"
+  exit 1
+fi
+python3.12 spikes/capture-bridge/check-reference-tone.py "$trial_dir/fixture.mp4"
+if [[ "$mode" == files || "$mode" == optical ]]; then
+  for track in camera.mov microphone.m4a; do
+    [[ -s "$trial_dir/$track" ]]
+    ffprobe -v error -show_entries stream=codec_type,codec_name:format=duration -of compact "$trial_dir/$track"
+    ffmpeg -v error -xerror -nostdin -i "$trial_dir/$track" -f null -
+  done
+fi
+if [[ "$mode" == files || "$mode" == optical ]]; then
+  [[ -s "$trial_dir/file-anchors.json" ]]
+  python3.12 spikes/capture-bridge/check-clock-trace.py "$trial_dir/timing.json"
+  python3.12 spikes/capture-bridge/check-sync-markers.py "$trial_dir/fixture.mp4"
+fi
+if [[ "$mode" == optical ]]; then
+  if [[ "$final_gate" == true ]]; then
+    python3.12 spikes/capture-bridge/check-final-sync.py "$trial_dir"
+  else
+    python3.12 spikes/capture-bridge/check-four-source-sync.py "$trial_dir"
+  fi
+fi
+if [[ "$mode" == segments ]]; then
+  if [[ "$segment_sync" == true ]]; then
+    rg -q 'Published [45] complete live segment groups' "$trial_dir/stdout.log"
+    python3.12 spikes/capture-bridge/check-live-segments.py "$trial_dir" 4 --allow-short-tail
+  else
+    rg -q 'Published 4 complete live segment groups' "$trial_dir/stdout.log"
+    python3.12 spikes/capture-bridge/check-live-segments.py "$trial_dir"
+  fi
+fi
+if [[ "$slow_sync" == true ]]; then
+  rg -q 'Published [89] complete live segment groups' "$trial_dir/stdout.log"
+  python3.12 spikes/capture-bridge/check-live-segments.py "$trial_dir" 8 --allow-short-tail
+fi
+if [[ "$segment_sync" == true ]]; then
+  python3.12 spikes/capture-bridge/prepare-sync-playback.py "$trial_dir" "$trial_dir/segmented-sync"
+  if [[ "$slow_sync" == true ]]; then
+    python3.12 spikes/capture-bridge/check-final-sync.py "$trial_dir/segmented-sync" --slow-sync
+  else
+    python3.12 spikes/capture-bridge/check-final-sync.py "$trial_dir/segmented-sync"
+  fi
+fi
+if [[ "$mode" == segment-soak ]]; then
+  rg -q 'Published 15 complete live segment groups' "$trial_dir/stdout.log"
+  python3.12 spikes/capture-bridge/check-live-segments.py "$trial_dir" 15
+fi

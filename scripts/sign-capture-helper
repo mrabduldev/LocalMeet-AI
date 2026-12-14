@@ -1,0 +1,6 @@
+#!/bin/zsh
+set -euo pipefail
+helper="${1:?Expected CaptureProbe path}"
+identifier=dev.localmeet.desktop.capture
+codesign --force --identifier "$identifier" --sign - "$helper"
+codesign --verify --strict -R="identifier \"$identifier\"" "$helper"

@@ -1,0 +1,68 @@
+#!/bin/zsh
+# Low-disk, real ENOSPC and SIGKILL acceptance for portable backup/restore on a disposable volume.
+# Uses the real recovered 83-minute backup as source. Never touches the source backup.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source_backup="${1:-$PWD/.dev/long-backup.mOTSqr/backup}"
+export CARGO_HOME="${CARGO_HOME:-$PWD/.dev/cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$PWD/.dev/rustup}" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+"$CARGO_HOME/bin/cargo" build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --bin library-backup
+tool="$CARGO_TARGET_DIR/debug/library-backup"
+folder="$(mktemp -d "$PWD/.dev/backup-pressure.XXXXXX")"
+mount="$folder/volume"
+mkdir "$mount"
+fs="${LOCALMEET_TEST_FS:-HFS+}"; size=$([[ $fs == APFS ]] && echo 1350m || echo 1500m)
+hdiutil create -size "$size" -fs "$fs" -volname LocalMeetBackupTest -type SPARSE "$folder/test.sparseimage" >/dev/null
+hdiutil attach -nobrowse -mountpoint "$mount" "$folder/test.sparseimage" >/dev/null
+trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
+source_hash="$(find "$source_backup" -type f -print0 | sort -z | xargs -0 shasum -a 256 | shasum -a 256)"
+free_mib() { df -m "$mount" | awk 'NR==2 {print $4}'; }
+staged() { find "$mount" -maxdepth 1 -name '.localmeet-stage-*' | wc -l | tr -d ' '; }
+expect_fail() { # name, expected message fragment, command...
+  local name=$1 fragment=$2; shift 2
+  if "$@" >"$folder/$name.out" 2>"$folder/$name.err"; then echo "FAIL $name: unexpectedly succeeded"; exit 1; fi
+  grep -q "$fragment" "$folder/$name.err" || { echo "FAIL $name: wrong error"; cat "$folder/$name.err"; exit 1; }
+  echo "ok   $name: $(tail -1 "$folder/$name.err")"
+}
+echo "Volume free before tests: $(free_mib) MiB"
+
+# A. Default 512 MiB reserve cannot fit 791 MiB on a ~1.5 GiB volume: refused before writing.
+expect_fail A-default-reserve "Nothing was written" "$tool" restore "$source_backup" "$mount/A"
+[[ ! -e "$mount/A" && $(staged) == 0 ]]
+
+# B. Preflight passes with a 256 MiB reserve; another writer then consumes 400 MiB mid-restore.
+"$tool" restore "$source_backup" "$mount/B" --reserve-bytes 268435456 >"$folder/B.out" 2>"$folder/B.err" &
+restore=$!
+sleep 1
+dd if=/dev/zero of="$mount/filler-B" bs=1m count=400 2>/dev/null
+if wait $restore; then echo "FAIL B-live-floor: unexpectedly succeeded"; exit 1; fi
+grep -q "Stopped because free space reached" "$folder/B.err" || { echo "FAIL B-live-floor"; cat "$folder/B.err"; exit 1; }
+echo "ok   B-live-floor: $(tail -1 "$folder/B.err") (free at stop ~$(free_mib) MiB)"
+[[ ! -e "$mount/B" && $(staged) == 0 ]]
+rm "$mount/filler-B"
+
+# C. Zero reserve, then another writer fills the volume completely: real ENOSPC mid-copy.
+"$tool" restore "$source_backup" "$mount/C" --reserve-bytes 0 >"$folder/C.out" 2>"$folder/C.err" &
+restore=$!
+sleep 1
+dd if=/dev/zero of="$mount/filler-C" bs=1m 2>/dev/null || true
+echo "Volume free after filler: $(free_mib) MiB"
+if wait $restore; then echo "FAIL C-enospc: unexpectedly succeeded"; exit 1; fi
+echo "ok   C-enospc: $(tail -1 "$folder/C.err")"
+[[ ! -e "$mount/C" && $(staged) == 0 ]]
+rm "$mount/filler-C"
+
+# D. SIGKILL mid-restore leaves only a private stage; the next run sweeps it and publishes.
+"$tool" restore "$source_backup" "$mount/D" --reserve-bytes 16777216 >"$folder/D-killed.out" 2>&1 &
+restore=$!
+sleep 2
+kill -9 $restore; wait $restore 2>/dev/null || true
+[[ ! -e "$mount/D" ]]
+echo "ok   D-sigkill: destination absent, stale stages=$(staged), staged MiB=$(du -sm "$mount"/.localmeet-stage-* | awk '{s+=$1} END {print s}')"
+[[ $(staged) == 1 ]]
+"$tool" restore "$source_backup" "$mount/D" --reserve-bytes 16777216 >"$folder/D.out"
+[[ $(staged) == 0 ]]
+sqlite3 "$mount/D/library.sqlite" "PRAGMA integrity_check; PRAGMA foreign_key_check; SELECT count(*) FROM media_assets; SELECT state FROM recordings;" | tee "$folder/D.sqlite"
+echo "ok   D-rerun: $(tr -d '\n ' <"$folder/D.out")"
+
+[[ "$(find "$source_backup" -type f -print0 | sort -z | xargs -0 shasum -a 256 | shasum -a 256)" == "$source_hash" ]]
+echo "Source backup unchanged. Fixture: $folder"

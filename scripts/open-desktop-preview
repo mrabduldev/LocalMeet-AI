@@ -1,0 +1,115 @@
+#!/bin/zsh
+set -euo pipefail
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+export CARGO_HOME="${CARGO_HOME:-$PWD/.dev/cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$PWD/.dev/rustup}"
+export CARGO_TARGET_DIR="$PWD/target"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+
+bridge_dir="$(mktemp -d "${TMPDIR:-/tmp}/localmeet-build.XXXXXX")"
+trap 'rm -r -- "$bridge_dir"' EXIT
+LOCALMEET_BRIDGE_OUTPUT="$bridge_dir/LocalMeet Capture Bridge.app" scripts/run-capture-bridge
+npm --prefix apps/desktop run build
+"$CARGO_HOME/bin/cargo" build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+  --features desktop --bin localmeet-desktop
+bundle="${LOCALMEET_BUNDLE_OUTPUT:-$CARGO_TARGET_DIR/LocalMeet AI.app}"
+contents="$bundle/Contents"
+if [[ "${LOCALMEET_SLIM:-0}" == 1 ]]; then
+  [[ -z "${LOCALMEET_RUNTIME_PACK:-}" && ! -e "$bundle" ]] || {
+    print -u2 "Slim builds require a new output path and no bundled runtime pack."
+    exit 1
+  }
+fi
+mkdir -p "$contents/MacOS" "$contents/Resources/ai"
+minimum_macos=15.0
+if [[ -n "${LOCALMEET_RUNTIME_PACK:-}" ]]; then
+  [[ -x "$LOCALMEET_RUNTIME_PACK/asr/bin/python" && -x "$LOCALMEET_RUNTIME_PACK/speaker/bin/python" && -x "$LOCALMEET_RUNTIME_PACK/ollama/ollama" ]] || { print -u2 "Invalid portable runtime pack."; exit 1; }
+  mkdir -p "$contents/Resources/runtime"
+  python3.12 scripts/runtime/copy-runtime.py "$LOCALMEET_RUNTIME_PACK" "$contents/Resources/runtime"
+  python3.12 scripts/runtime/sign-runtime.py "$contents/Resources/runtime"
+  minimum_macos="$(python3.12 scripts/runtime/minimum-macos.py "$contents/Resources/runtime")"
+fi
+cp apps/desktop/src-tauri/icons/icon.icns "$contents/Resources/AppIcon.icns"
+cp services/ai-engine/local_ollama.py services/ai-engine/analyze.py services/ai-engine/answer.py "$contents/Resources/ai/"
+cp services/ai-engine/embed.py "$contents/Resources/ai/embed.py"
+cp services/ai-engine/transcribe.py "$contents/Resources/ai/transcribe.py"
+cp services/ai-engine/stitch_audio.py services/ai-engine/stitch_video.py services/ai-engine/render_media.py services/ai-engine/import_media.py services/ai-engine/speaker.py "$contents/Resources/ai/"
+cp "$CARGO_TARGET_DIR/debug/localmeet-desktop" "$contents/MacOS/"
+cp "$bridge_dir/LocalMeet Capture Bridge.app/Contents/MacOS/CaptureProbe" "$contents/MacOS/"
+cat > "$contents/Info.plist" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.localmeet.desktop</string>
+  <key>CFBundleName</key><string>LocalMeet AI</string>
+  <key>CFBundleDisplayName</key><string>LocalMeet AI</string>
+  <key>CFBundleExecutable</key><string>localmeet-desktop</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>NSCameraUsageDescription</key><string>LocalMeet records your camera into a separate local track when you start a recording.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>LocalMeet records computer and call audio into a separate local track when you record without the screen.</string>
+  <key>NSMicrophoneUsageDescription</key><string>LocalMeet records your microphone into a separate local track when you start a recording.</string>
+  <key>LSMinimumSystemVersion</key><string>$minimum_macos</string>
+</dict></plist>
+XML
+if [[ "${LOCALMEET_SLIM:-0}" == 1 || -n "${LOCALMEET_RUNTIME_PACK:-}" ]]; then
+  print '{}' > "$contents/Resources/ai/runtime-paths.json"
+else
+python3.12 - "$contents/Resources/ai/runtime-paths.json" <<'PYCONFIG'
+import json
+from pathlib import Path
+import sys
+root = Path.cwd()
+home = Path.home()
+paths = {
+    "LOCALMEET_ASR_PYTHON": root / ".dev/asr-venv/bin/python",
+    "LOCALMEET_ASR_MODEL": root / ".dev/asr-models/whisper-tiny-en",
+    "LOCALMEET_ASR_MULTILINGUAL_MODEL": root / ".dev/asr-models/whisper-tiny",
+    "LOCALMEET_EMBEDDING_MODEL": home / ".cache/huggingface/hub/models--unsloth--bge-small-en-v1.5-GGUF/snapshots/395309658a295cc893b3aa279136ce84f472fc62/bge-small-en-v1.5-f16.gguf",
+    "LOCALMEET_GENERATION_MODEL": root / ".dev/generation-models/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "LOCALMEET_OLLAMA": Path("/usr/local/bin/ollama"),
+    "LOCALMEET_SPEAKER_PYTHON": root / ".dev/speaker-venv/bin/python",
+    "LOCALMEET_SPEAKER_MODEL": root / ".dev/speaker-models/voxceleb_resnet34_LM.onnx",
+}
+Path(sys.argv[1]).write_text(json.dumps({key: str(path) for key, path in paths.items() if path.exists()}))
+PYCONFIG
+fi
+if [[ "${LOCALMEET_SLIM:-0}" == 1 ]]; then
+  xcrun strip -x "$contents/MacOS/localmeet-desktop"
+fi
+scripts/sign-capture-helper "$contents/MacOS/CaptureProbe"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
+launch_args=()
+if [[ -n "${LOCALMEET_LIBRARY_DB:-}" ]]; then
+  launch_args+=(--env "LOCALMEET_LIBRARY_DB=$LOCALMEET_LIBRARY_DB")
+fi
+if [[ "${LOCALMEET_SLIM:-0}" != 1 ]]; then
+if [[ -x "$PWD/.dev/asr-venv/bin/python" && -f "$PWD/.dev/asr-models/whisper-tiny-en/weights.npz" ]]; then
+  launch_args+=(--env "LOCALMEET_ASR_PYTHON=$PWD/.dev/asr-venv/bin/python" --env "LOCALMEET_ASR_MODEL=$PWD/.dev/asr-models/whisper-tiny-en")
+fi
+if [[ -f "$PWD/.dev/asr-models/whisper-tiny/weights.npz" ]]; then
+  launch_args+=(--env "LOCALMEET_ASR_MULTILINGUAL_MODEL=$PWD/.dev/asr-models/whisper-tiny")
+fi
+embedding_model="$HOME/.cache/huggingface/hub/models--unsloth--bge-small-en-v1.5-GGUF/snapshots/395309658a295cc893b3aa279136ce84f472fc62/bge-small-en-v1.5-f16.gguf"
+if [[ -f "$embedding_model" && -x /usr/local/bin/ollama ]]; then
+  launch_args+=(--env "LOCALMEET_EMBEDDING_MODEL=$embedding_model" --env "LOCALMEET_OLLAMA=/usr/local/bin/ollama")
+fi
+generation_model="$PWD/.dev/generation-models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+if [[ -f "$generation_model" && -x /usr/local/bin/ollama ]]; then
+  launch_args+=(--env "LOCALMEET_GENERATION_MODEL=$generation_model" --env "LOCALMEET_OLLAMA=/usr/local/bin/ollama")
+fi
+speaker_model="$PWD/.dev/speaker-models/voxceleb_resnet34_LM.onnx"
+if [[ -x "$PWD/.dev/speaker-venv/bin/python" && -f "$speaker_model" ]]; then
+  launch_args+=(--env "LOCALMEET_SPEAKER_PYTHON=$PWD/.dev/speaker-venv/bin/python" --env "LOCALMEET_SPEAKER_MODEL=$speaker_model")
+fi
+fi
+if [[ "${LOCALMEET_SLIM:-0}" == 1 ]]; then
+  bytes="$(du -sk "$bundle" | awk '{print $1 * 1024}')"
+  (( bytes < 50000000 )) || { print -u2 "Slim bundle exceeds 50 MB."; exit 1; }
+  print "Slim bundle: $bytes bytes on disk"
+fi
+if [[ "${LOCALMEET_NO_LAUNCH:-0}" != 1 ]]; then open -n "${launch_args[@]}" "$bundle"; fi

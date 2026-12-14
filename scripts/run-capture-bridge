@@ -1,0 +1,27 @@
+#!/bin/zsh
+set -euo pipefail
+
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project_dir"
+export CARGO_HOME="${CARGO_HOME:-$project_dir/.dev/cargo}"
+export RUSTUP_HOME="${RUSTUP_HOME:-$project_dir/.dev/rustup}"
+export CARGO_TARGET_DIR="$project_dir/target"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo_bin="$CARGO_HOME/bin/cargo"
+if [[ ! -x "$cargo_bin" ]]; then
+  cargo_bin="$(command -v cargo)"
+fi
+
+spike="$project_dir/spikes/capture-bridge"
+bundle="${LOCALMEET_BRIDGE_OUTPUT:-$CARGO_TARGET_DIR/LocalMeet Capture Bridge.app}"
+macos="$bundle/Contents/MacOS"
+mkdir -p "$macos"
+"$cargo_bin" build --locked --manifest-path "$spike/Cargo.toml"
+cp "$spike/Info.plist" "$bundle/Contents/Info.plist"
+cp "$CARGO_TARGET_DIR/debug/capture-bridge-spike" "$macos/"
+xcrun swiftc -target arm64-apple-macos15.0 "$spike/main.swift" "$spike/ScreenFixture.swift" "$spike/DeviceFixture.swift" "$spike/FixtureTrack.swift" "$spike/CaptureTiming.swift" "$spike/SystemAudioTap.swift" "$spike/VoiceSession.swift" "$spike/CameraPreview.swift" "$spike/LiveSegmentWriter.swift" "$spike/PauseTimeline.swift" "$project_dir/spikes/fixtures/NativeFiles.swift" -o "$macos/CaptureProbe"
+scripts/sign-capture-helper "$macos/CaptureProbe"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
+"$macos/capture-bridge-spike"

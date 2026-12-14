@@ -1,0 +1,7 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.0.0.app/Contents/Developer}"
+folder="$(mktemp -d "$PWD/.dev/pause-timeline.XXXXXX")"
+xcrun swiftc -target arm64-apple-macos15.0 spikes/capture-bridge/PauseTimeline.swift spikes/pause-timeline/main.swift -o "$folder/check"
+"$folder/check"
