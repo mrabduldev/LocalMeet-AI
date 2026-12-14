@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {
-  Archive, AudioLines, CircleAlert, Folder, Loader2, Lock, Pause, Play, Plus, RotateCcw, RotateCw, Search, Volume1, Volume2, VolumeX, Settings as SettingsIcon,
+  Archive, AudioLines, CircleAlert, Folder, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, Search, Volume1, Volume2, VolumeX, Settings as SettingsIcon,
   ArchiveRestore, Maximize2, Minimize2, Sparkles, Trash2, Undo2, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { Meeting } from "./meeting";
 import { Settings } from "./settings";
 import { Studio } from "./studio";
-import { AppearancePicker } from "./appearance";
+import "./appearance";
 import "./styles.css";
 
 export type Recording = {
@@ -298,8 +298,6 @@ function App() {
         </div>}
         <div className="sidebar-footer">
           {nav({ kind: "settings" }, "Settings", <SettingsIcon size={16} />)}
-          <AppearancePicker />
-          <div className="privacy"><Lock size={11} /> Recordings stored locally</div>
         </div>
       </aside>
 

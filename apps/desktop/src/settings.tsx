@@ -1,6 +1,7 @@
 import { Providers } from "./providers";
 import { invoke } from "@tauri-apps/api/core";
-import { Brain, CircleAlert, FileAudio, Languages, Loader2, Search, Users } from "lucide-react";
+import { Brain, CircleAlert, FileAudio, Languages, Loader2, Palette, Search, Users } from "lucide-react";
+import { AppearancePicker } from "./appearance";
 import { useEffect, useState } from "react";
 import { Backup } from "./backup";
 
@@ -52,7 +53,7 @@ function AudioSettings() {
 }
 
 export function Settings({ changed }: { changed: () => void }) {
-  const [section, setSection] = useState<"models" | "audio" | "providers" | "backup" | "about">("models");
+  const [section, setSection] = useState<"models" | "audio" | "appearance" | "providers" | "backup" | "about">("models");
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState("");
@@ -79,8 +80,8 @@ export function Settings({ changed }: { changed: () => void }) {
 
   return <div className="settings">
     <div className="segmented" role="tablist">
-      {(["models", "providers", "audio", "backup", "about"] as const).map(name => <button key={name} role="tab" aria-selected={section === name} className={section === name ? "on" : ""}
-        onClick={() => setSection(name)}>{{ models: "AI Models", providers: "Providers", audio: "Audio", backup: "Backup", about: "Diagnostics" }[name]}</button>)}
+      {(["models", "providers", "audio", "appearance", "backup", "about"] as const).map(name => <button key={name} role="tab" aria-selected={section === name} className={section === name ? "on" : ""}
+        onClick={() => setSection(name)}>{{ models: "AI Models", providers: "Providers", audio: "Audio", appearance: "Appearance", backup: "Backup", about: "Diagnostics" }[name]}</button>)}
     </div>
     {error && <div className="notice error" role="alert"><CircleAlert size={15} /> {error}</div>}
 
@@ -102,6 +103,16 @@ export function Settings({ changed }: { changed: () => void }) {
     </div>}
 
     {section === "audio" && <AudioSettings />}
+    {section === "appearance" && <div>
+      <p className="muted" style={{ marginTop: 0 }}>Choose how LocalMeet looks. The choice is saved on this Mac.</p>
+      <div className="grouped">
+        <div className="grouped-row theme-row">
+          <span className="icon" style={{ background: "linear-gradient(135deg, #2ee6ff, #b98aff 55%, #ff3dce)" }}><Palette size={15} /></span>
+          <span className="label"><strong>Theme</strong><span>White and Dark use the neon colour set. System follows your Mac’s light or dark setting.</span></span>
+          <AppearancePicker />
+        </div>
+      </div>
+    </div>}
     {section === "providers" && <Providers />}
     {section === "backup" && <Backup />}
 

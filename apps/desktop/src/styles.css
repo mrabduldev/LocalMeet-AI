@@ -61,7 +61,6 @@ h1, h2, h3, h4 { margin: 0; }
 .record-button.live .dot { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 .sidebar-footer { margin-top: auto; display: grid; gap: 2px; }
-.privacy { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; font-size: 11px; color: var(--text-3); }
 
 .content { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--content); border-left: 1px solid var(--separator); }
 .toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 22px 10px 24px; background: color-mix(in srgb, var(--content) 82%, transparent); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid transparent; }
@@ -332,7 +331,6 @@ h1, h2, h3, h4 { margin: 0; }
 .sidebar-section { margin-top: 25px; }
 .sidebar-label { padding-bottom: 8px; letter-spacing: .04em; }
 .sidebar-footer { padding-top: 20px; gap: 8px; }
-.privacy { justify-content: center; padding: 4px 0; }
 .appearance { display: flex; padding: 3px; border: 1px solid var(--separator); border-radius: 12px; background: var(--surface); }
 .appearance button { flex: 1; display: grid; justify-items: center; gap: 4px; padding: 7px 0; font-size: 11px; font-weight: 500; border: none; border-radius: 9px; background: transparent; color: var(--text-2); }
 .appearance button:hover { background: var(--surface-hover); }
@@ -600,3 +598,5 @@ h1, h2, h3, h4 { margin: 0; }
 .section:has(.analysis-item) > h3 .num { color: var(--hue); opacity: .7; }
 .overview h3 { color: var(--c-violet); }
 .tabs .on, .segmented button.on { color: var(--c-cyan); }
+.theme-row .appearance { flex: none; width: 260px; }
+.theme-row .appearance button { padding: 9px 0; font-size: 12px; }
