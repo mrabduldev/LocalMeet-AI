@@ -39,6 +39,14 @@ def main():
         language = sys.argv[7] if len(sys.argv) > 7 and sys.argv[7] != "auto" else None
         if language == "ur-en":  # Urdu speech written as English text
             language, task = "ur", "translate"
+    elif profile == "urdu":
+        # Urdu Sukhan v1 (Whisper large-v3-turbo fine-tune, CC BY-NC 4.0), converted to MLX by
+        # scripts/install-urdu-sukhan. 16.2% vs 20.5% WER for Large v3 on 100 FLEURS Urdu test clips.
+        model_name = "Loudness-ai/urdu-sukhan-asr-v1"
+        revision = "f829afb90418c5cf29915f55761485b098a88142"
+        pinned = {"config.json": "71056db57d52f8f9ba2823265fff4556c991d206f16a60928944e3d9d7cd98a5",
+                  "weights.safetensors": "39bcf38ecd9fe65be627edddc3b8c43a944316d0434130f970fc4887ed0b1a7e"}
+        language = "ur"
     elif profile == "english":
         model_name, revision, pinned, language = MODEL, REVISION, PINNED_FILES, "en"
     else:

@@ -14,6 +14,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const REVISION: &str = "e1c3c155644be59f8b477c0186719442f7e3fbb0";
 const MULTILINGUAL_REVISION: &str = "49e6aa286ad60c14352c404340ded53710378a11";
+const URDU_REVISION: &str = "f829afb90418c5cf29915f55761485b098a88142";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Profile { English, Multilingual, Urdu }
 
 #[derive(serde::Deserialize, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -52,21 +56,26 @@ pub struct LocalAsr {
     database: PathBuf,
     scratch: PathBuf,
     settings: Option<AsrSettings>,
-    multilingual: bool,
+    profile: Profile,
     active: Arc<Mutex<Option<ActiveJob>>>,
 }
 
 impl LocalAsr {
     pub fn new(database: PathBuf, scratch: PathBuf, settings: Option<AsrSettings>) -> Self {
-        Self { database, scratch, settings, multilingual: false, active: Arc::default() }
+        Self { database, scratch, settings, profile: Profile::English, active: Arc::default() }
     }
 
     pub fn multilingual(database: PathBuf, scratch: PathBuf, settings: Option<AsrSettings>) -> Self {
-        Self { database, scratch, settings, multilingual: true, active: Arc::default() }
+        Self { database, scratch, settings, profile: Profile::Multilingual, active: Arc::default() }
+    }
+
+    /// Urdu-only transcription with the dedicated Urdu Sukhan model.
+    pub fn urdu(database: PathBuf, scratch: PathBuf, settings: Option<AsrSettings>) -> Self {
+        Self { database, scratch, settings, profile: Profile::Urdu, active: Arc::default() }
     }
 
     fn job_id(&self, recording: &str, source: AudioSource, language: Option<&str>) -> String {
-        let revision = if self.multilingual { MULTILINGUAL_REVISION } else { REVISION };
+        let revision = match self.profile { Profile::English => REVISION, Profile::Multilingual => MULTILINGUAL_REVISION, Profile::Urdu => URDU_REVISION };
         let mut id = format!("{recording}:mlx:{revision}");
         if source != AudioSource::Mic { id.push(':'); id.push_str(source.name()); }
         if let Some(language) = language { id.push(':'); id.push_str(language); }
@@ -75,7 +84,8 @@ impl LocalAsr {
 
     pub fn available(&self) -> bool {
         self.settings.as_ref().is_some_and(|config| {
-            config.python.is_file() && config.model.join("weights.npz").is_file() && config.model.join("config.json").is_file()
+            config.python.is_file() && config.model.join("config.json").is_file()
+                && (config.model.join("weights.npz").is_file() || config.model.join("weights.safetensors").is_file())
                 && config.worker.is_file() && config.stitch.is_file()
         })
     }
@@ -113,7 +123,12 @@ impl LocalAsr {
 
     fn validate_language(&self, language: Option<&str>) -> Result<()> {
         if let Some(language) = language {
-            if !self.multilingual || !matches!(language, "en" | "es" | "fr" | "de" | "it" | "pt" | "ur" | "ur-en" | "hi" | "ar" | "zh" | "ja" | "ko" | "ru") {
+            let supported = match self.profile {
+                Profile::English => false,
+                Profile::Multilingual => matches!(language, "en" | "es" | "fr" | "de" | "it" | "pt" | "ur" | "ur-en" | "hi" | "ar" | "zh" | "ja" | "ko" | "ru"),
+                Profile::Urdu => language == "ur",
+            };
+            if !supported {
                 return Err(invalid("Unsupported transcription language."));
             }
         }
@@ -172,7 +187,7 @@ impl LocalAsr {
         let spawn = Command::new("/usr/bin/sandbox-exec")
             .args(["-p", NETWORK_DENIED]).arg(&config.python).arg(&config.worker)
             .arg(run).arg(&config.model).arg(&scratch).arg(&config.stitch)
-            .arg(if self.multilingual { "multilingual" } else { "english" }).arg(input_ref).arg(language.unwrap_or("auto"))
+            .arg(match self.profile { Profile::English => "english", Profile::Multilingual => "multilingual", Profile::Urdu => "urdu" }).arg(input_ref).arg(language.unwrap_or("auto"))
             .env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
             .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
             .process_group(0)

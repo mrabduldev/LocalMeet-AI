@@ -13,7 +13,7 @@ type Evidence = { startUs: number; endUs: number; text: string; segmentId: numbe
 type Item = { kind: string; body: string; evidenceStatus: string; evidence: Evidence[] };
 type Analysis = { transcriptId: string; model: string; version: number; items: Item[] };
 type Job = { state: string; wordCount: number | null };
-type Readiness = { whisper: boolean; analysis: boolean; multilingual?: boolean } | undefined;
+type Readiness = { whisper: boolean; analysis: boolean; multilingual?: boolean; urdu?: boolean } | undefined;
 type Step = "idle" | "waiting" | "transcribing" | "summarizing";
 
 const SECTIONS: { kind: string; title: string; icon: React.ReactNode }[] = [
@@ -26,7 +26,7 @@ const SECTIONS: { kind: string; title: string; icon: React.ReactNode }[] = [
 type Language = "en" | "ur" | "ur-en";
 const LANGUAGES: { value: Language; label: string; hint: string }[] = [
   { value: "en", label: "English", hint: "Distil-Whisper, fastest for English meetings" },
-  { value: "ur", label: "Urdu", hint: "Whisper Large v3, transcript in Urdu script" },
+  { value: "ur", label: "Urdu", hint: "Whisper Large v3, transcript in Urdu script (install Urdu Sukhan in Settings for better accuracy)" },
   { value: "ur-en", label: "Urdu → English", hint: "Whisper Large v3, Urdu speech written in English" },
 ];
 const LANGUAGE_KEY = "localmeet.transcriptionLanguage";
@@ -53,6 +53,9 @@ export function Meeting({ recording, focusStart, player, models, back, changed }
     const saved = localStorage.getItem(LANGUAGE_KEY);
     return saved === "ur" || saved === "ur-en" ? saved : "en";
   });
+  // Urdu runs on the dedicated Urdu Sukhan model once it is installed.
+  const hintFor = (option: typeof LANGUAGES[number]) => option.value === "ur" && models?.urdu
+    ? "Urdu Sukhan, a dedicated Urdu model; transcript in Urdu script" : option.hint;
   function chooseLanguage(value: Language) { setLanguage(value); localStorage.setItem(LANGUAGE_KEY, value); }
   const cancelled = useRef(false);
 
@@ -286,9 +289,9 @@ export function Meeting({ recording, focusStart, player, models, back, changed }
           <div className="segmented" role="radiogroup" aria-label="Spoken language">
             {LANGUAGES.map(option => <button key={option.value} role="radio" aria-checked={language === option.value}
               className={language === option.value ? "on" : ""} disabled={option.value !== "en" && !models?.multilingual}
-              title={option.hint} onClick={() => chooseLanguage(option.value)}>{option.label}</button>)}
+              title={hintFor(option)} onClick={() => chooseLanguage(option.value)}>{option.label}</button>)}
           </div>
-          <span className="faint">{LANGUAGES.find(option => option.value === language)?.hint}</span>
+          <span className="faint">{hintFor(LANGUAGES.find(option => option.value === language) ?? LANGUAGES[0])}</span>
         </div>}
         {!working && picker}
         {!working && !canSummarize && provider !== "ask" && <p>{provider === "local" ? "Install the local summary model or select another provider." : "Save a key in Settings › Providers or select Local AI."}</p>}

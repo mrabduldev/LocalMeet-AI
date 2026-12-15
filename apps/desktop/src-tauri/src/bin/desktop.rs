@@ -28,6 +28,13 @@ use tauri::{Manager, State};
 struct Database(PathBuf);
 struct ActivityGate(Mutex<()>);
 struct MultilingualAsr(LocalAsr);
+struct UrduAsr(LocalAsr);
+
+/// English uses Distil-Whisper. Urdu uses Urdu Sukhan once it is installed, otherwise Whisper Large v3,
+/// which also handles Urdu → English and the other languages.
+fn asr_runner<'a>(multilingual: Option<bool>, language: Option<&str>, asr: &'a LocalAsr, multi: &'a MultilingualAsr, urdu: &'a UrduAsr) -> &'a LocalAsr {
+    if !multilingual.unwrap_or(false) { asr } else if language == Some("ur") && urdu.0.available() { &urdu.0 } else { &multi.0 }
+}
 
 #[derive(Serialize)]
 struct OpenGate {
@@ -438,7 +445,7 @@ fn capture_status(recorder: State<'_, Recorder>) -> CaptureStatus { recorder.sta
 
 #[tauri::command]
 fn start_recording(
-    options: Option<CaptureOptions>, recorder: State<'_, Recorder>, asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, semantic: State<'_, LocalSemantic>, analysis: State<'_, LocalAnalysis>, backup: State<'_, BackupRuntime>, media: State<'_, MediaRuntime>, importer: State<'_, ImportRuntime>, knowledge: State<'_, LocalKnowledge>, speaker: State<'_, SpeakerRuntime>, gate: State<'_, ActivityGate>,
+    options: Option<CaptureOptions>, recorder: State<'_, Recorder>, asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, urdu_asr: State<'_, UrduAsr>, semantic: State<'_, LocalSemantic>, analysis: State<'_, LocalAnalysis>, backup: State<'_, BackupRuntime>, media: State<'_, MediaRuntime>, importer: State<'_, ImportRuntime>, knowledge: State<'_, LocalKnowledge>, speaker: State<'_, SpeakerRuntime>, gate: State<'_, ActivityGate>,
 ) -> Result<CaptureStatus, String> {
     let _gate = gate.0.lock().expect("capture and inference gate");
     if controls::RESETTING.load(std::sync::atomic::Ordering::Acquire) {
@@ -447,6 +454,7 @@ fn start_recording(
     cloud::cancel();
     asr.cancel_for_recording().map_err(|error| error.to_string())?;
     multilingual_asr.0.cancel_for_recording().map_err(|error| error.to_string())?;
+    urdu_asr.0.cancel_for_recording().map_err(|error| error.to_string())?;
     semantic.cancel_for_recording().map_err(|error| error.to_string())?;
     analysis.cancel_for_recording().map_err(|error| error.to_string())?;
     backup.cancel();
@@ -494,14 +502,15 @@ fn stop_recording(recorder: State<'_, Recorder>) -> Result<CaptureStatus, String
 struct ModelReadiness {
     whisper: bool,
     multilingual: bool,
+    urdu: bool,
     bge: bool,
     analysis: bool,
     speaker: bool,
 }
 
 #[tauri::command]
-fn model_readiness(asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, semantic: State<'_, LocalSemantic>, analysis: State<'_, LocalAnalysis>, speaker: State<'_, SpeakerRuntime>) -> ModelReadiness {
-    ModelReadiness { whisper: asr.available(), multilingual: multilingual_asr.0.available(), bge: semantic.available(), analysis: analysis.available(), speaker: speaker.available() }
+fn model_readiness(asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, urdu_asr: State<'_, UrduAsr>, semantic: State<'_, LocalSemantic>, analysis: State<'_, LocalAnalysis>, speaker: State<'_, SpeakerRuntime>) -> ModelReadiness {
+    ModelReadiness { whisper: asr.available(), multilingual: multilingual_asr.0.available(), urdu: urdu_asr.0.available(), bge: semantic.available(), analysis: analysis.available(), speaker: speaker.available() }
 }
 
 #[tauri::command]
@@ -529,20 +538,20 @@ fn transcription_available(asr: State<'_, LocalAsr>) -> bool { asr.available() }
 #[tauri::command]
 fn start_transcription(
     id: String, multilingual: Option<bool>, source: Option<AudioSource>, language: Option<String>,
-    recorder: State<'_, Recorder>, asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, gate: State<'_, ActivityGate>,
+    recorder: State<'_, Recorder>, asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, urdu_asr: State<'_, UrduAsr>, gate: State<'_, ActivityGate>,
 ) -> Result<JobStatus, String> {
     let _gate = gate.0.lock().expect("capture and inference gate");
     if recorder.is_active() {
         return Err("Stop recording before starting transcription.".into());
     }
-    let runner = if multilingual.unwrap_or(false) { &multilingual_asr.0 } else { asr.inner() };
+    let runner = asr_runner(multilingual, language.as_deref(), asr.inner(), multilingual_asr.inner(), urdu_asr.inner());
     runner.start_with(&id, source.unwrap_or_default(), language.as_deref()).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 fn transcription_status(id: String, multilingual: Option<bool>, source: Option<AudioSource>, language: Option<String>, asr: State<'_, LocalAsr>,
-    multilingual_asr: State<'_, MultilingualAsr>) -> Result<JobStatus, String> {
-    let runner = if multilingual.unwrap_or(false) { &multilingual_asr.0 } else { asr.inner() };
+    multilingual_asr: State<'_, MultilingualAsr>, urdu_asr: State<'_, UrduAsr>) -> Result<JobStatus, String> {
+    let runner = asr_runner(multilingual, language.as_deref(), asr.inner(), multilingual_asr.inner(), urdu_asr.inner());
     runner.status_with(&id, source.unwrap_or_default(), language.as_deref()).map_err(|error| error.to_string())
 }
 
@@ -578,7 +587,7 @@ fn main() {
             // Environment overrides retain the existing developer/test entry point.
             let mut configured: std::collections::HashMap<String, PathBuf> = std::fs::read(resources.join("runtime-paths.json"))
                 .ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-            for key in ["LOCALMEET_ASR_MODEL", "LOCALMEET_ASR_MULTILINGUAL_MODEL", "LOCALMEET_EMBEDDING_MODEL",
+            for key in ["LOCALMEET_ASR_MODEL", "LOCALMEET_ASR_MULTILINGUAL_MODEL", "LOCALMEET_ASR_URDU_MODEL", "LOCALMEET_EMBEDDING_MODEL",
                 "LOCALMEET_GENERATION_MODEL", "LOCALMEET_SPEAKER_MODEL"] {
                 if let Some(value) = std::env::var_os(key) { configured.insert(key.into(), value.into()); }
             }
@@ -648,6 +657,13 @@ fn main() {
                     worker: resources.join("transcribe.py"), stitch: resources.join("stitch_audio.py"),
                 });
             app.manage(MultilingualAsr(LocalAsr::multilingual(path.clone(), scratch.clone(), multi_settings)));
+            let urdu_settings = runtime_path("LOCALMEET_ASR_PYTHON")
+                .zip(runtime_path("LOCALMEET_ASR_URDU_MODEL"))
+                .map(|(python, model)| AsrSettings {
+                    python: python.into(), model: model.into(),
+                    worker: resources.join("transcribe.py"), stitch: resources.join("stitch_audio.py"),
+                });
+            app.manage(UrduAsr(LocalAsr::urdu(path.clone(), scratch.clone(), urdu_settings)));
             let asr = LocalAsr::new(path.clone(), scratch, asr_settings);
             let job_recovery = asr.clone();
             let backup = BackupRuntime::default();

@@ -5,7 +5,7 @@ import { AppearancePicker } from "./appearance";
 import { useEffect, useState } from "react";
 import { Backup } from "./backup";
 
-type ModelEntry = { key: string; name: string; bytes: number; installed: boolean; path: string };
+type ModelEntry = { key: string; name: string; bytes: number; installed: boolean; downloadable: boolean; path: string };
 type Gate = { name: string; status: string; evidence: string };
 
 const ROLE: Record<string, { icon: React.ReactNode; color: string; purpose: string }> = {
@@ -13,6 +13,7 @@ const ROLE: Record<string, { icon: React.ReactNode; color: string; purpose: stri
   LOCALMEET_GENERATION_MODEL: { icon: <Brain size={15} />, color: "#af52de", purpose: "Writes the meeting overview, decisions, action items and answers." },
   LOCALMEET_ASR_MULTILINGUAL_MODEL: { icon: <Languages size={15} />, color: "#ff9500", purpose: "Transcribes Urdu meetings, or writes Urdu speech in English." },
   LOCALMEET_EMBEDDING_MODEL: { icon: <Search size={15} />, color: "#34c759", purpose: "Lets you search and ask questions by meaning." },
+  LOCALMEET_ASR_URDU_MODEL: { icon: <Languages size={15} />, color: "#00a884", purpose: "Dedicated Urdu transcription; used for Urdu when installed. Gated, non-commercial licence (CC BY-NC 4.0)." },
   LOCALMEET_SPEAKER_MODEL: { icon: <Users size={15} />, color: "#ff2d55", purpose: "Suggests who is speaking in a transcript." },
 };
 
@@ -96,7 +97,8 @@ export function Settings({ changed }: { changed: () => void }) {
             <span className={entry.installed ? "status-dot ok" : "status-dot"} title={entry.installed ? "Installed" : "Not installed"} />
             {busy === entry.key ? <span className="faint" style={{ display: "flex", gap: 6, alignItems: "center" }}><Loader2 size={13} className="spin" /> {entry.installed ? "Removing…" : "Downloading…"}</span>
               : entry.installed ? <button className="btn" disabled={!!busy} onClick={() => void manage(entry, false)}>Remove</button>
-                : <button className="btn accent" disabled={!!busy} onClick={() => void manage(entry, true)}>Download</button>}
+                : entry.downloadable ? <button className="btn accent" disabled={!!busy} onClick={() => void manage(entry, true)}>Download</button>
+                  : <span className="faint" title="Needs your approved Hugging Face access">Install with scripts/install-urdu-sukhan</span>}
           </div>;
         })}
       </div>

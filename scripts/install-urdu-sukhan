@@ -1,0 +1,64 @@
+#!/bin/zsh
+# Install Urdu Sukhan v1 (Loudness-ai/urdu-sukhan-asr-v1) as LocalMeet's Urdu transcription model.
+#
+# The model is gated (manual approval) and licensed CC BY-NC 4.0: non-commercial use only, credit the authors,
+# and transcribe people only with their consent. Request access on Hugging Face first.
+#
+# Uses your Hugging Face token from HF_TOKEN or ~/.cache/huggingface/token. Downloads the pinned revision,
+# checks every input against its SHA-256, converts it to MLX with LocalMeet's runtime Python, checks the result
+# against the checksums the app pins, and installs it into LocalMeet's models folder. LocalMeet can stay open:
+# it uses the model the next time you transcribe in Urdu.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo="Loudness-ai/urdu-sukhan-asr-v1"
+revision="f829afb90418c5cf29915f55761485b098a88142"
+typeset -A inputs=(
+  config.json c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a
+  generation_config.json cce11bfe3aaa6ae9e072ea2637caaec8795e68d9b67e655a5af16ee509681a4c
+  model.safetensors 566ab7dd47c953f0f5f900b2bd9eb5540c2d14c4841be352eca8694398e0e262
+)
+typeset -A outputs=(
+  config.json 71056db57d52f8f9ba2823265fff4556c991d206f16a60928944e3d9d7cd98a5
+  weights.safetensors 39bcf38ecd9fe65be627edddc3b8c43a944316d0434130f970fc4887ed0b1a7e
+)
+app_data="$HOME/Library/Application Support/dev.localmeet.desktop"
+models="${LOCALMEET_MODELS_DIR:-$app_data/models}"
+target="$models/urdu-sukhan-asr-v1"
+cache="${LOCALMEET_SUKHAN_CACHE:-$PWD/.dev/asr-models/urdu-sukhan-asr-v1-hf}"
+
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+verified() { local dir=$1; shift; local -A want=("$@"); for name in ${(k)want}; do [[ -f "$dir/$name" && "$(sha "$dir/$name")" == "${want[$name]}" ]] || return 1; done; }
+
+if verified "$target" ${(kv)outputs}; then print "Urdu Sukhan is already installed: $target"; exit 0; fi
+[[ ! -e "$target" ]] || { print -u2 "$target exists but does not match the pinned model. Move it aside first."; exit 1; }
+
+python=""
+for candidate in "${LOCALMEET_ASR_PYTHON:-}" "/Applications/LocalMeet AI.app/Contents/Resources/runtime/asr/bin/python" "$app_data/runtime/asr/bin/python"; do
+  [[ -n "$candidate" && -x "$candidate" ]] && { python="$candidate"; break; }
+done
+[[ -n "$python" ]] || { print -u2 "LocalMeet's runtime was not found. Install the runtime first, or set LOCALMEET_ASR_PYTHON."; exit 1; }
+
+mkdir -p "$cache"
+for name in ${(k)inputs} LICENSE NOTICE.md; do
+  [[ -f "$cache/$name" ]] && { [[ -z "${inputs[$name]:-}" || "$(sha "$cache/$name")" == "${inputs[$name]}" ]] && continue; rm -f -- "$cache/$name"; }
+  token="${HF_TOKEN:-$(cat "$HOME/.cache/huggingface/token" 2>/dev/null || true)}"
+  [[ -n "$token" ]] || { print -u2 "No Hugging Face token. Run 'hf auth login' or set HF_TOKEN."; exit 1; }
+  print "Downloading $name…"
+  if ! curl -q --fail --silent --show-error --location --proto "=https" --retry 2 -H @- \
+      -o "$cache/$name.part" "https://huggingface.co/$repo/resolve/$revision/$name" <<< "Authorization: Bearer $token"; then
+    rm -f -- "$cache/$name.part"
+    print -u2 "Download failed. Check that Loudness.ai has approved your access to $repo."; exit 1
+  fi
+  mv "$cache/$name.part" "$cache/$name"
+done
+verified "$cache" ${(kv)inputs} || { print -u2 "The downloaded checkpoint does not match the pinned revision."; exit 1; }
+
+mkdir -p "$models"
+stage="$(mktemp -d "$models/.urdu-sukhan.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+"$python" scripts/runtime/convert-hf-whisper.py "$cache" "$stage/model"
+verified "$stage/model" ${(kv)outputs} || { print -u2 "The converted model does not match the checksums LocalMeet expects."; exit 1; }
+cp "$cache/LICENSE" "$cache/NOTICE.md" "$stage/model/"
+mv "$stage/model" "$target"
+print "Installed Urdu Sukhan v1: $target"
+print "Licence CC BY-NC 4.0 (non-commercial). Credit Urdu Sukhan ASR and its authors when sharing results."
