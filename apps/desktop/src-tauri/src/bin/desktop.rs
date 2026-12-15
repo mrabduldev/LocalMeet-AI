@@ -593,7 +593,9 @@ fn main() {
                     "LOCALMEET_OLLAMA" => "ollama/ollama",
                     _ => return None,
                 };
-                [&installed_runtime, &bundled_runtime].into_iter()
+                // A runtime inside the app wins, so an older separately installed runtime cannot override it;
+                // the slim app falls back to the separately installed one.
+                [&bundled_runtime, &installed_runtime].into_iter()
                     .map(|root| root.join(relative))
                     .find(|path| path.is_file())
             };

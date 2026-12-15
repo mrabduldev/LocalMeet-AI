@@ -9,7 +9,8 @@ stage="$(mktemp -d "$PWD/.dev/dmg-stage.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 ditto "$bundle" "$stage/LocalMeet AI.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "LocalMeet AI" -srcfolder "$stage" -format UDZO "$output"
+# LZMA (ULMO) makes a much smaller image than zlib (UDZO) for the bundled runtime; set LOCALMEET_DMG_FORMAT to override.
+hdiutil create -volname "LocalMeet AI" -srcfolder "$stage" -format "${LOCALMEET_DMG_FORMAT:-ULMO}" "$output"
 for attempt in 1 2 3 4 5; do
   if hdiutil verify "$output"; then break; fi
   [[ "$attempt" != 5 ]] || exit 1
