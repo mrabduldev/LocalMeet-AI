@@ -38,6 +38,25 @@ class SegmentTests(unittest.TestCase):
         self.assertIsNone(build_segment(raw, "You"))
 
 
+class LoopTests(unittest.TestCase):
+    # Loops measured on Recording-29 (December 17, 2026, Urdu Sukhan).
+    def test_repeated_phrase_is_cut_to_one_copy(self):
+        text = "دوزر تین اسٹارٹ ڈیٹا اکتیس تین " + "اسٹارٹ ڈیٹا اکتیس تین " * 9 + "اسٹارٹ ڈ"
+        built = build_segment({"text": text, "start": 0, "end": 30}, "You")
+        self.assertEqual(built["text"], "دوزر تین اسٹارٹ ڈیٹا اکتیس تین اسٹارٹ ڈ")
+
+    def test_loop_is_cut_from_words_too(self):
+        spoken = ["میں", "کلوز"] + ["سنگھ", "پڑ"] * 6
+        words = [{"word": " " + word, "start": index, "end": index + 0.5} for index, word in enumerate(spoken)]
+        built = build_segment({"text": " ".join(spoken), "start": 0, "end": 14, "words": words}, "You")
+        self.assertEqual(built["text"], "میں کلوز سنگھ پڑ")
+        self.assertEqual([word["text"] for word in built["words"]], ["میں", "کلوز", "سنگھ", "پڑ"])
+
+    def test_natural_repeats_are_kept(self):
+        for text in ["نہیں نہیں نہیں ہمجھے ہوتا", "اکتیس تین دو دل بھائی سے اکتیس تین دو دل بھائی", "no, no, no, no"]:
+            self.assertEqual(build_segment({"text": text, "start": 0, "end": 3}, None)["text"], text)
+
+
 class SilenceTests(unittest.TestCase):
     def test_measured_hallucinations_are_silent(self):
         # (peak, RMS) of "Thank you." windows measured on a real microphone track.

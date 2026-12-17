@@ -25,6 +25,34 @@ def terminate_with_parent():
     os._exit(4)
 
 
+def without_loops(tokens):
+    """Indexes of tokens to keep once Whisper's decoding loops ("x y x y x y ...") are cut to one copy.
+
+    A phrase of 2-8 words repeated 3+ times in a row, or one word repeated 5+ times, is a loop;
+    shorter repeats ("no, no, no") are real speech and are kept.
+    """
+    keep, i = [], 0
+    while i < len(tokens):
+        cut = None
+        for size in range(1, 9):
+            phrase = tokens[i:i + size]
+            if len(phrase) < size:
+                break
+            copies = 1
+            while tokens[i + copies * size:i + (copies + 1) * size] == phrase:
+                copies += 1
+            if copies >= (5 if size == 1 else 3):
+                cut = (size, copies)
+                break
+        if cut:
+            keep.extend(range(i, i + cut[0]))
+            i += cut[0] * cut[1]
+        else:
+            keep.append(i)
+            i += 1
+    return keep
+
+
 def build_segment(segment, speaker):
     text = segment["text"].strip()
     if not text:
@@ -37,6 +65,16 @@ def build_segment(segment, speaker):
         "endUs": round(word["end"] * 1_000_000),
         "text": word["word"].strip(),
     } for word in segment.get("words", []) if word["word"].strip()]
+    if words:
+        kept = without_loops([word["text"].strip(".,!?،۔").lower() for word in words])
+        if len(kept) < len(words):
+            words = [words[index] for index in kept]
+            text = " ".join(word["text"] for word in words)
+    else:
+        tokens = text.split()
+        kept = without_loops(tokens)
+        if len(kept) < len(tokens):
+            text = " ".join(tokens[index] for index in kept)
     start = min([round(segment["start"] * 1_000_000)] + [word["startUs"] for word in words])
     end = max([round(segment["end"] * 1_000_000)] + [word["endUs"] for word in words])
     built = {"startUs": start, "endUs": end, "text": text, "words": words}
