@@ -77,7 +77,10 @@ impl LocalAsr {
     fn job_id(&self, recording: &str, source: AudioSource, language: Option<&str>) -> String {
         let revision = match self.profile { Profile::English => REVISION, Profile::Multilingual => MULTILINGUAL_REVISION, Profile::Urdu => URDU_REVISION };
         let mut id = format!("{recording}:mlx:{revision}");
-        if source != AudioSource::Mic { id.push(':'); id.push_str(source.name()); }
+        // "Both" transcribes each track on its own (since December 2026); its own key lets meetings
+        // transcribed from the earlier single mixed track be transcribed again.
+        let key = if source == AudioSource::Both { "separate-tracks" } else { source.name() };
+        if source != AudioSource::Mic { id.push(':'); id.push_str(key); }
         if let Some(language) = language { id.push(':'); id.push_str(language); }
         id
     }

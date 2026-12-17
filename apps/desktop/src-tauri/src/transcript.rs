@@ -19,6 +19,9 @@ struct AsrSegment {
     end_us: i64,
     text: String,
     words: Vec<TimedWord>,
+    /// Who spoke, when the worker knows from the track: "You" (microphone) or "Others" (meeting audio).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    speaker: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -88,10 +91,19 @@ impl Library {
                 if parent.is_some() { "reprocessed" } else { "asr" }, document.language, model_id],
         )?;
         for segment in &document.segments {
+            let speaker = match segment.speaker.as_deref() {
+                Some(label) => {
+                    let speaker = format!("{recording_id}:speaker:{:x}", Sha256::digest(label.as_bytes()));
+                    tx.execute("INSERT INTO speakers(id,recording_id,label) VALUES(?1,?2,?3) ON CONFLICT(id) DO NOTHING",
+                        params![speaker, recording_id, label])?;
+                    Some(speaker)
+                }
+                None => None,
+            };
             tx.execute(
-                "INSERT INTO transcript_segments (recording_id,transcript_id,start_us,end_us,text)
-                 VALUES (?1,?2,?3,?4,?5)",
-                params![recording_id, id, segment.start_us, segment.end_us, segment.text],
+                "INSERT INTO transcript_segments (recording_id,transcript_id,speaker_id,start_us,end_us,text)
+                 VALUES (?1,?2,?3,?4,?5,?6)",
+                params![recording_id, id, speaker, segment.start_us, segment.end_us, segment.text],
             )?;
             let segment_id = tx.last_insert_rowid();
             for (ordinal, word) in segment.words.iter().enumerate() {
@@ -120,6 +132,9 @@ fn validate(document: &AsrDocument, duration: Option<i64>) -> Result<()> {
             || segment.end_us > limit || segment.text.trim().is_empty()
         {
             return Err(invalid("invalid transcript segment range or text"));
+        }
+        if segment.speaker.as_deref().is_some_and(|label| label.trim().is_empty() || label.trim() != label || label.len() > 100) {
+            return Err(invalid("invalid transcript speaker label"));
         }
         previous = segment.start_us;
         let mut word_start = segment.start_us;

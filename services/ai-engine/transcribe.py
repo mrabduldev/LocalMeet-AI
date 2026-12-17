@@ -25,6 +25,75 @@ def terminate_with_parent():
     os._exit(4)
 
 
+def build_segment(segment, speaker):
+    text = segment["text"].strip()
+    if not text:
+        return None
+    # Whisper loops on noise after a call ends ("no, no, no, ..."): drop likely-silent, highly repetitive windows.
+    if segment.get("no_speech_prob", 0) > 0.5 and segment.get("compression_ratio", 0) > 2.4:
+        return None
+    words = [{
+        "startUs": round(word["start"] * 1_000_000),
+        "endUs": round(word["end"] * 1_000_000),
+        "text": word["word"].strip(),
+    } for word in segment.get("words", []) if word["word"].strip()]
+    start = min([round(segment["start"] * 1_000_000)] + [word["startUs"] for word in words])
+    end = max([round(segment["end"] * 1_000_000)] + [word["endUs"] for word in words])
+    built = {"startUs": start, "endUs": end, "text": text, "words": words}
+    if speaker:
+        built["speaker"] = speaker
+    return built
+
+
+SILENT_PEAK_DB = -38.0
+SILENT_RMS_DB = -60.0
+
+
+def loudness(path):
+    """Returns a function giving (peak dBFS, RMS dBFS) of the 16 kHz mono WAV between two times in microseconds."""
+    import wave
+    import numpy as np
+    with wave.open(str(path)) as handle:
+        rate = handle.getframerate()
+        samples = np.frombuffer(handle.readframes(handle.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+
+    def level(start_us, end_us):
+        window = samples[max(0, start_us * rate // 1_000_000):max(0, end_us * rate // 1_000_000)]
+        if not window.size:
+            return -120.0, -120.0
+        peak = float(np.max(np.abs(window)))
+        rms = float(np.sqrt(np.mean(window ** 2)))
+        return 20 * np.log10(peak + 1e-9), 20 * np.log10(rms + 1e-9)
+    return level
+
+
+def silent(level):
+    peak, rms = level
+    return peak < SILENT_PEAK_DB or rms < SILENT_RMS_DB
+
+
+ECHO_SLACK_US = 1_500_000
+
+
+def is_echo(segment, others):
+    """True when a microphone segment repeats what the meeting audio said at about the same time:
+    the microphone picked up the speakers. Speech of your own over theirs keeps its own words."""
+    nearby = [other for other in others
+              if other["startUs"] - ECHO_SLACK_US <= segment["endUs"] and segment["startUs"] <= other["endUs"] + ECHO_SLACK_US]
+    if not nearby:
+        return False
+    def words(text):
+        return [word for word in (part.strip(".,!?;:\"'()").lower() for part in text.split()) if word]
+    mine = words(segment["text"])
+    if not mine:
+        return True
+    # Short replies ("Yeah.", "Thank you.") share words with the other side by chance; keep them.
+    if len(mine) < 3:
+        return False
+    heard = set(words(" ".join(other["text"] for other in nearby)))
+    return sum(word in heard for word in mine) / len(mine) >= 0.6
+
+
 def main():
     run, model, scratch, stitch_module = map(Path, sys.argv[1:5])
     profile = sys.argv[5] if len(sys.argv) > 5 else "english"
@@ -80,13 +149,15 @@ def main():
         else:
             epoch, groups = stitch.read_groups(run)
             if input_source == "mixed":
+                # Each track is transcribed on its own: mixing doubles the other side's voice when the
+                # microphone hears the speakers, and a weak microphone then degrades the whole transcript.
                 mic, system = scratch / "mic.wav", scratch / "system.wav"
                 try:
                     stitch.stitch(groups, epoch, "microphone", 1, mic, estimate_legacy=True)
                     stitch.stitch(groups, epoch, "system_audio", 2, system, estimate_legacy=True)
-                    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-n", "-i", mic, "-i", system,
-                                    "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=longest:normalize=1",
-                                    "-ac", "1", "-ar", "16000", audio], check=True)
+                    for source, target in ((mic, audio), (system, scratch / "system-16k.wav")):
+                        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-n", "-i", source,
+                                        "-ac", "1", "-ar", "16000", target], check=True)
                 finally:
                     mic.unlink(missing_ok=True)
                     system.unlink(missing_ok=True)
@@ -95,35 +166,38 @@ def main():
             else:
                 raise ValueError("Invalid recording audio source.")
         import mlx_whisper
-        result = mlx_whisper.transcribe(
-            str(audio), path_or_hf_repo=str(model), language=language, task=task,
-            # Greedy first; fall back only when a window fails compression/log-prob checks.
-            # Not conditioning on previous text prevents runaway repetition on long meetings.
-            temperature=(0.0, 0.2, 0.4, 0.6), word_timestamps=True, condition_on_previous_text=False,
-        )
-        segments = []
-        for segment in result["segments"]:
-            text = segment["text"].strip()
-            if not text:
-                continue
-            # Whisper loops on noise after a call ends ("no, no, no, ..."): drop likely-silent, highly repetitive windows.
-            if segment.get("no_speech_prob", 0) > 0.5 and segment.get("compression_ratio", 0) > 2.4:
-                continue
-            words = [{
-                "startUs": round(word["start"] * 1_000_000),
-                "endUs": round(word["end"] * 1_000_000),
-                "text": word["word"].strip(),
-            } for word in segment.get("words", []) if word["word"].strip()]
-            start = min([round(segment["start"] * 1_000_000)] + [word["startUs"] for word in words])
-            end = max([round(segment["end"] * 1_000_000)] + [word["endUs"] for word in words])
-            segments.append({"startUs": start, "endUs": end, "text": text, "words": words})
+
+        def recognise(path, speaker=None):
+            level = loudness(path)
+            result = mlx_whisper.transcribe(
+                str(path), path_or_hf_repo=str(model), language=language, task=task,
+                # Greedy first; fall back only when a window fails compression/log-prob checks.
+                # Not conditioning on previous text prevents runaway repetition on long meetings.
+                temperature=(0.0, 0.2, 0.4, 0.6), word_timestamps=True, condition_on_previous_text=False,
+            )
+            segments = [segment for segment in map(lambda raw: build_segment(raw, speaker), result["segments"]) if segment]
+            # Whisper invents text ("Thank you.") over silence; a track on its own has long quiet stretches.
+            return result["language"], [segment for segment in segments if not silent(level(segment["startUs"], segment["endUs"]))]
+
+        if input_source == "mixed":
+            system_audio = scratch / "system-16k.wav"
+            try:
+                mine_language, mine = recognise(audio, "You")
+                detected, theirs = recognise(system_audio, "Others")
+            finally:
+                system_audio.unlink(missing_ok=True)
+            segments = theirs + [segment for segment in mine if not is_echo(segment, theirs)]
+            if not theirs:
+                detected = mine_language
+        else:
+            detected, segments = recognise(audio)
         if not segments:
             sys.exit("No speech segments were detected.")
         # Whisper can emit overlapping windows out of order. Preserve ties and word timing.
         segments.sort(key=lambda segment: segment["startUs"])
         output = scratch / "transcript.json"
         with output.open("x", encoding="utf-8") as handle:
-            json.dump({"language": result["language"], "model": model_name, "modelRevision": revision, "segments": segments}, handle)
+            json.dump({"language": detected, "model": model_name, "modelRevision": revision, "segments": segments}, handle)
     finally:
         audio.unlink(missing_ok=True)
 

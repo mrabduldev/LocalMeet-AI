@@ -109,3 +109,35 @@ fn edited_revision_replaces_search_view_and_preserves_asr_timing() {
     drop(connection);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn separate_track_transcripts_keep_who_spoke() {
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("localmeet-transcript-speakers-{}-{timestamp}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let db = folder.join("fixture.sqlite");
+    let mut library = Library::open(&db).unwrap();
+    Connection::open(&db).unwrap().execute(
+        "INSERT INTO recordings (id,title,created_ms,state,storage_root,manifest_path,duration_us)
+         VALUES ('call','Call',0,'ready','fixture','fixture',2000000)", [],
+    ).unwrap();
+    let document: AsrDocument = serde_json::from_value(json!({
+        "language":"en","model":"test","modelRevision":"one",
+        "segments":[
+            {"startUs":0,"endUs":800000,"text":"Can you hear me?","words":[],"speaker":"Others"},
+            {"startUs":900000,"endUs":1500000,"text":"Yes, clearly.","words":[],"speaker":"You"},
+            {"startUs":1600000,"endUs":1900000,"text":"Unlabelled","words":[]}
+        ],
+    })).unwrap();
+    library.save_local_transcript("call", &document).unwrap();
+    let view = library.preferred_transcript("call").unwrap().unwrap();
+    let speakers: Vec<_> = view.segments.iter().map(|segment| segment.speaker.as_deref()).collect();
+    assert_eq!(speakers, [Some("Others"), Some("You"), None]);
+
+    let blank: AsrDocument = serde_json::from_value(json!({
+        "language":"en","model":"test","modelRevision":"two",
+        "segments":[{"startUs":0,"endUs":800000,"text":"Hi","words":[],"speaker":" "}],
+    })).unwrap();
+    assert!(library.save_local_transcript("call", &blank).is_err());
+    std::fs::remove_dir_all(folder).unwrap();
+}
