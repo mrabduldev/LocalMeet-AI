@@ -92,14 +92,16 @@ export function Studio({ openMeeting }: { openMeeting: (id: string | null) => vo
   const stale = dismissed === undefined || dismissed === `${status.phase}:${status.recordingId}`;
   const finished = ["saved", "recovered", "cancelled", "failed"].includes(status.phase);
   const saved = !stale && (status.phase === "saved" || status.phase === "recovered");
-  // Suggest "Recording-07-2026-12-13": its place in the library (this one included) and today's date.
+  // The recording is saved and named on stop (e.g. "Recording-07-2026-12-13"); show that name to keep or change.
+  const [savedTitle, setSavedTitle] = useState("");
   useEffect(() => {
     if (!saved || !status.recordingId) return;
     let live = true;
-    invoke<unknown[]>("recordings").then(all => {
-      const today = new Date();
-      const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-      if (live) setTitle(current => current || `Recording-${String(Math.max(all.length, 1)).padStart(2, "0")}-${date}`);
+    invoke<{ id: string; title: string }[]>("recordings").then(all => {
+      const name = all.find(recording => recording.id === status.recordingId)?.title ?? "";
+      if (!live) return;
+      setSavedTitle(name);
+      setTitle(current => current || name);
     }).catch(() => {});
     return () => { live = false; };
   }, [saved, status.recordingId]);
@@ -136,7 +138,7 @@ export function Studio({ openMeeting }: { openMeeting: (id: string | null) => vo
   }
   async function openSaved() {
     const id = status.recordingId;
-    if (id && title.trim()) {
+    if (id && title.trim() && title.trim() !== savedTitle) {
       try { await invoke("edit_recording", { id, title: title.trim(), tags: [], collections: null }); } catch (error) { setFailure(String(error)); return; }
     }
     openMeeting(id);
@@ -155,13 +157,19 @@ export function Studio({ openMeeting }: { openMeeting: (id: string | null) => vo
         {saved ? <>
           <div className="record-state">{(status.microphone || status.systemAudio) && !status.microphone?.heard && !status.systemAudio?.heard
             ? "Saved · check for silence" : "Meeting saved"}</div>
-          <p className="muted" style={{ margin: 0 }}>Name it so it’s easy to find later. You can transcribe and summarize it from the meeting page.</p>
+          <p className="muted" style={{ margin: 0 }}>It’s already saved under this name. Rename it if you like, then transcribe and summarize it from the meeting page.</p>
           <input className="text-input" style={{ width: "min(360px, 100%)", height: 34, fontSize: 14 }} placeholder="e.g. Acme — project kickoff" value={title} autoFocus
             onFocus={event => event.currentTarget.select()} onChange={event => setTitle(event.target.value)}
             onKeyDown={event => { if (event.key === "Enter") void openSaved(); }} />
           <div className="record-controls">
             <button className="btn accent large" onClick={() => void openSaved()}>Open meeting</button>
-            <button className="btn large" onClick={() => { setTitle(""); setElapsed(0); setDismissed(`${status.phase}:${status.recordingId}`); }}>Record another</button>
+            <button className="btn large" onClick={() => { void (async () => {
+              const id = status.recordingId;
+              if (id && title.trim() && title.trim() !== savedTitle) {
+                try { await invoke("edit_recording", { id, title: title.trim(), tags: [], collections: null }); } catch (error) { setFailure(String(error)); return; }
+              }
+              setTitle(""); setSavedTitle(""); setElapsed(0); setDismissed(`${status.phase}:${status.recordingId}`);
+            })(); }}>Record another</button>
           </div>
         </> : <>
           <button className={canStop ? "big-record stop" : "big-record"} disabled={waiting || status.phase === "finishing" || (!canStop && !voiceReady)}

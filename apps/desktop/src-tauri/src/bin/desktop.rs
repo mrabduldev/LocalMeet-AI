@@ -443,26 +443,49 @@ async fn capture_devices(recorder: State<'_, Recorder>) -> Result<CaptureDevices
 #[tauri::command]
 fn capture_status(recorder: State<'_, Recorder>) -> CaptureStatus { recorder.status() }
 
+/// The microphone, meeting-audio and camera choices of the last recording started in the app,
+/// reused when recording starts from the menu bar.
+pub(crate) struct LastCapture(Mutex<Option<CaptureOptions>>);
+
 #[tauri::command]
-fn start_recording(
-    options: Option<CaptureOptions>, recorder: State<'_, Recorder>, asr: State<'_, LocalAsr>, multilingual_asr: State<'_, MultilingualAsr>, urdu_asr: State<'_, UrduAsr>, semantic: State<'_, LocalSemantic>, analysis: State<'_, LocalAnalysis>, backup: State<'_, BackupRuntime>, media: State<'_, MediaRuntime>, importer: State<'_, ImportRuntime>, knowledge: State<'_, LocalKnowledge>, speaker: State<'_, SpeakerRuntime>, gate: State<'_, ActivityGate>,
-) -> Result<CaptureStatus, String> {
+fn start_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>, options: Option<CaptureOptions>) -> Result<CaptureStatus, String> {
+    let options = options.unwrap_or_default();
+    let status = begin_recording(&app, options.clone())?;
+    *app.state::<LastCapture>().0.lock().expect("last capture options") = Some(options);
+    Ok(status)
+}
+
+/// Options for a menu-bar start: the last choices, never the window picker, which would need input.
+pub(crate) fn menu_capture_options(app: &tauri::AppHandle) -> CaptureOptions {
+    let last = app.state::<LastCapture>().0.lock().expect("last capture options").clone();
+    let mut options = last.unwrap_or(CaptureOptions { camera: false, ..CaptureOptions::default() });
+    options.screen = Some(false);
+    if !options.microphone && !options.system_audio {
+        options.microphone = true;
+        options.system_audio = true;
+    }
+    options
+}
+
+/// Stops other on-device work, then starts capture. Shared by the window and the menu-bar item.
+pub(crate) fn begin_recording<R: tauri::Runtime>(app: &tauri::AppHandle<R>, options: CaptureOptions) -> Result<CaptureStatus, String> {
+    let gate = app.state::<ActivityGate>();
     let _gate = gate.0.lock().expect("capture and inference gate");
     if controls::RESETTING.load(std::sync::atomic::Ordering::Acquire) {
         return Err("Wait for the audio reset to finish before recording.".into());
     }
     cloud::cancel();
-    asr.cancel_for_recording().map_err(|error| error.to_string())?;
-    multilingual_asr.0.cancel_for_recording().map_err(|error| error.to_string())?;
-    urdu_asr.0.cancel_for_recording().map_err(|error| error.to_string())?;
-    semantic.cancel_for_recording().map_err(|error| error.to_string())?;
-    analysis.cancel_for_recording().map_err(|error| error.to_string())?;
-    backup.cancel();
-    media.cancel_for_recording().map_err(|error| error.to_string())?;
-    importer.cancel_for_recording().map_err(|error| error.to_string())?;
-    knowledge.cancel_for_recording().map_err(|error| error.to_string())?;
-    speaker.cancel_for_recording().map_err(|error| error.to_string())?;
-    recorder.start_with_options(options.unwrap_or_default())
+    app.state::<LocalAsr>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<MultilingualAsr>().0.cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<UrduAsr>().0.cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<LocalSemantic>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<LocalAnalysis>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<BackupRuntime>().cancel();
+    app.state::<MediaRuntime>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<ImportRuntime>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<LocalKnowledge>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<SpeakerRuntime>().cancel_for_recording().map_err(|error| error.to_string())?;
+    app.state::<Recorder>().start_with_options(options)
 }
 
 #[tauri::command]
@@ -681,21 +704,27 @@ fn main() {
             app.manage(backup);
             app.manage(ActivityGate(Mutex::new(())));
             app.manage(recorder);
+            app.manage(LastCapture(Mutex::new(None)));
             app.manage(Database(path));
             controls::install(app)?;
             Ok(())
         })
         .on_window_event(|window,event| {
+            // Closing the window keeps LocalMeet in the menu bar, ready to record; quit from its menu.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<Recorder>().is_active() {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .invoke_handler(tauri::generate_handler![recordings, edit_recording, change_recording_visibility, permanently_delete_recording, import_recording, choose_import_file, playback_tracks, continuous_playback_available, render_playback, meeting_audio, meeting_video, read_transcript, save_transcript_edit, suggest_speakers, export_transcript, search_transcripts, search_meaning, ask_library, read_meeting_analysis, generate_meeting_analysis, export_meeting_analysis, reveal_export, backup_library, capture_devices, capture_status, start_recording, pause_recording, resume_recording, mark_recording, read_markers, add_saved_marker, stop_recording, model_readiness, model_catalog, manage_model, transcription_available, start_transcription, transcription_status, open_gates, providers::provider_configured, providers::save_provider_key, providers::remove_provider_key, providers::check_provider_access, cloud::preview_summary, cloud::send_summary, controls::reset_audio])
-        .run(tauri::generate_context!())
-        .expect("open LocalMeet desktop window");
+        .build(tauri::generate_context!())
+        .expect("open LocalMeet desktop window")
+        .run(|app, event| {
+            // Clicking the Dock icon brings the hidden window back.
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+                controls::show_window(app);
+            }
+        });
 }
 
 #[cfg(all(test, feature = "desktop-acceptance", target_os = "macos"))]

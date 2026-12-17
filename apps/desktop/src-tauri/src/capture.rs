@@ -139,6 +139,11 @@ impl Recorder {
         self.state.lock().expect("capture state").status.phase
     }
 
+    /// The recording the current or last capture belongs to.
+    pub fn recording_id(&self) -> Option<String> {
+        self.state.lock().expect("capture state").status.recording_id.clone()
+    }
+
     pub fn status(&self) -> CaptureStatus {
         let mut status = self.state.lock().expect("capture state").status.clone();
         if matches!(status.phase, CapturePhase::Recording) {
@@ -356,7 +361,9 @@ impl Recorder {
                     .and_then(|index| index.parse::<u64>().ok()).is_some()
             }) {
                 let mut library = Library::open(&self.database)?;
-                tracks = library.index_recording(id, "Local recording", ready, run)?;
+                // Saved without asking: name it like the Studio suggests, e.g. "Recording-07-2026-12-13".
+                let title = default_title(library.recordings()?.len() + 1);
+                tracks = library.index_recording(id, &title, ready, run)?;
                 library.replay_markers(id, &run.join("markers.jsonl"))?;
             }
         }
@@ -367,4 +374,14 @@ impl Recorder {
         }
         Ok(tracks)
     }
+}
+
+/// "Recording-NN-YYYY-MM-DD": its place in the library and today's local date.
+fn default_title(position: usize) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as libc::time_t;
+    let mut local: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&now, &mut local) }.is_null() {
+        return format!("Recording-{position:02}");
+    }
+    format!("Recording-{position:02}-{}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)
 }

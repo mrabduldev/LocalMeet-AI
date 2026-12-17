@@ -19,8 +19,7 @@ fn wait_for(reason: &str, mut check: impl FnMut() -> bool) {
 }
 
 fn start_capture(app: &App) {
-    start_recording(None, app.state(), app.state(), app.state(), app.state(), app.state(), app.state(),
-        app.state(), app.state(), app.state(), app.state(), app.state()).expect("start recording");
+    start_recording(app.clone(), None).expect("start recording");
     wait_for("recording", || serde_json::to_value(capture_status(app.state())).unwrap()["phase"] == "recording");
 }
 
@@ -120,6 +119,8 @@ fn capture_preempts_and_blocks_every_inference_command() {
         worker: scripts.join("transcribe.py"), stitch: scripts.join("stitch_audio.py") });
     app.manage(LocalAsr::new(db.clone(), scratch.clone(), asr_settings("distil-whisper-large-v3")));
     app.manage(MultilingualAsr(LocalAsr::multilingual(db.clone(), scratch.clone(), asr_settings("whisper-large-v3"))));
+    app.manage(UrduAsr(LocalAsr::urdu(db.clone(), scratch.clone(), None)));
+    app.manage(LastCapture(Mutex::new(None)));
     let settings = |worker, model| Some(EmbeddingSettings {
         python: python.clone(), ollama: ollama.clone(), worker: scripts.join(worker), model: models.join(model),
     });

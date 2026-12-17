@@ -353,6 +353,12 @@ fn menu_controls_save_from_recording_and_paused() {
     for phase in [Idle, SelectingSource, Finishing, Saved, Recovered, Cancelled, Failed] {
         assert!([Pause, Resume, Stop].iter().all(|a| !a.enabled(phase)));
     }
+    for phase in [Idle, Saved, Recovered, Cancelled, Failed] {
+        assert!(Start.enabled(phase));
+    }
+    for phase in [SelectingSource, Recording, Pausing, Paused, Resuming, Finishing] {
+        assert!(!Start.enabled(phase));
+    }
     for phase in [Pausing, Resuming] {
         assert!(!Pause.enabled(phase) && !Resume.enabled(phase) && Stop.enabled(phase));
     }
@@ -378,5 +384,8 @@ fn menu_controls_save_from_recording_and_paused() {
         let rows = Library::open(&db).unwrap().recordings().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].state, "ready");
+        // Saved with a name, no input needed: "Recording-01-YYYY-MM-DD".
+        let title = &rows[0].title;
+        assert!(title.starts_with("Recording-01-") && title.len() == "Recording-01-2026-12-17".len(), "{title}");
     }
 }
