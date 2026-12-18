@@ -52,6 +52,38 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(built["text"], "میں کلوز سنگھ پڑ")
         self.assertEqual([word["text"] for word in built["words"]], ["میں", "کلوز", "سنگھ", "پڑ"])
 
+    def test_punctuation_and_case_with_and_without_timings(self):
+        text = "Wait, wait wait wait wait. اب کیا؟ اب کیا اب کیا پھر"
+        words = [{"word": token, "start": i, "end": i + 1} for i, token in enumerate(text.split())]
+        for timings in [[], words]:
+            built = build_segment({"text": text, "words": timings, "start": 0, "end": 12}, None)
+            self.assertEqual(built["text"], "Wait, اب کیا؟ پھر")
+            if timings:
+                self.assertEqual([word["startUs"] for word in built["words"]],
+                                 [0, 5_000_000, 6_000_000, 11_000_000])
+
+    def test_only_collapsed_duplicate_tail_is_removed(self):
+        phrase = "آج ہم سب مل کر کام کریں گے"
+        text = phrase + " " + phrase
+        words = [{"word": token, "start": i, "end": i + 1} for i, token in enumerate(text.split())]
+        raw = {"text": text, "start": 0, "end": 16}
+        self.assertEqual(build_segment(raw, None)["text"], text)
+        raw["words"] = words
+        self.assertEqual(build_segment(raw, None)["text"], text)
+        for i, word in enumerate(words[8:]):
+            word.update(start=8 + max(0, i - 6) * 0.2, end=8 + max(0, i - 5) * 0.2)
+        built = build_segment(raw, None)
+        self.assertEqual(built["text"], phrase)
+        self.assertEqual(len(built["words"]), 8)
+        self.assertEqual(built["endUs"], 16_000_000)
+
+    def test_partial_timings_do_not_erase_untimed_speech(self):
+        text = "go go go go go home"
+        words = [{"word": "go", "start": i, "end": i + 1} for i in range(5)]
+        built = build_segment({"text": text, "words": words, "start": 0, "end": 6}, None)
+        self.assertEqual(built["text"], text)
+        self.assertEqual(len(built["words"]), 5)
+
     def test_natural_repeats_are_kept(self):
         for text in ["نہیں نہیں نہیں ہمجھے ہوتا", "اکتیس تین دو دل بھائی سے اکتیس تین دو دل بھائی", "no, no, no, no"]:
             self.assertEqual(build_segment({"text": text, "start": 0, "end": 3}, None)["text"], text)

@@ -25,7 +25,7 @@ def terminate_with_parent():
     os._exit(4)
 
 
-def without_loops(tokens):
+def without_loops(tokens, words=()):
     """Indexes of tokens to keep once Whisper's decoding loops ("x y x y x y ...") are cut to one copy.
 
     A phrase of 2-8 words repeated 3+ times in a row, or one word repeated 5+ times, is a loop;
@@ -41,6 +41,14 @@ def without_loops(tokens):
             copies = 1
             while tokens[i + copies * size:i + (copies + 1) * size] == phrase:
                 copies += 1
+            # A duplicated tail can be squeezed into the last fraction of
+            # a second. Require timing evidence before removing a second copy.
+            if words and size >= 4 and copies == 2 and i + 2 * size == len(tokens):
+                tail = words[i + size:]
+                collapsed = sum(w["startUs"] == w["endUs"] for w in tail)
+                if collapsed * 4 >= size * 3 and tail[-1]["endUs"] - tail[0]["startUs"] <= 500_000:
+                    cut = (size, copies)
+                    break
             if copies >= (5 if size == 1 else 3):
                 cut = (size, copies)
                 break
@@ -65,16 +73,20 @@ def build_segment(segment, speaker):
         "endUs": round(word["end"] * 1_000_000),
         "text": word["word"].strip(),
     } for word in segment.get("words", []) if word["word"].strip()]
-    if words:
-        kept = without_loops([word["text"].strip(".,!?،۔").lower() for word in words])
-        if len(kept) < len(words):
-            words = [words[index] for index in kept]
-            text = " ".join(word["text"] for word in words)
-    else:
-        tokens = text.split()
-        kept = without_loops(tokens)
+    # Whisper can omit words from the timing data. Only cut when the same
+    # indexes describe both streams, so untimed speech cannot disappear.
+    tokens = text.split()
+
+    def normalize(token):
+        return token.strip(".,!?،۔؟").casefold() or token
+
+    normalized = [normalize(token) for token in tokens]
+    if not words or normalized == [normalize(word["text"]) for word in words]:
+        kept = without_loops(normalized, words)
         if len(kept) < len(tokens):
             text = " ".join(tokens[index] for index in kept)
+            if words:
+                words = [words[index] for index in kept]
     start = min([round(segment["start"] * 1_000_000)] + [word["startUs"] for word in words])
     end = max([round(segment["end"] * 1_000_000)] + [word["endUs"] for word in words])
     built = {"startUs": start, "endUs": end, "text": text, "words": words}
