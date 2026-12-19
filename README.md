@@ -1,5 +1,44 @@
 # LocalMeet AI
 
+An offline macOS meeting recorder for Apple silicon. Recordings, transcripts and AI analysis stay on the Mac; cloud inference is used only when it is explicitly allowed.
+
+## What the app does today (December 2026)
+
+- **Record from the menu bar.** The LocalMeet menu-bar icon offers Start Recording, Pause, Resume and Stop and Save from any screen, with the window closed. Stopping saves automatically as `Recording-NN-YYYY-MM-DD` and shows a notification; rename it later if you like. Closing the window keeps LocalMeet running in the menu bar; use Quit LocalMeet in the menu (refused while recording).
+- **Separate tracks.** Microphone and meeting (system) audio are recorded as separate tracks, and transcribed separately: the transcript labels lines **You** (microphone) and **Others** (meeting audio).
+- **Offline transcription** with MLX Whisper in a network-denied sandbox:
+  - English: Distil-Whisper Large v3
+  - Urdu: Urdu Sukhan v1 (`scripts/install-urdu-sukhan`; gated model, CC BY-NC 4.0, non-commercial use only)
+  - Other languages: Whisper Large v3
+  - Clean-up: silent stretches, your own voice echoed back from the call, and Whisper's repetition loops are removed before the transcript is saved.
+- **Search, edit, export and analyse.** Correct and export transcripts (TXT, SRT, VTT). Generate summaries, decisions and actions offline with Qwen 2.5 7B, and ask cited questions across the library.
+- **Library tools.** Import, backup and restore, collections, archive and Trash.
+
+### Memory and disk (measured December 17–18, 2026)
+
+| Task | Peak RAM |
+|---|---|
+| App open or recording | ~65 MB plus the window |
+| Transcribing: Urdu / English / other languages | ~3.5 GB / ~3.0 GB / ~6.6 GB |
+
+Models take about 10 GB on disk (Whisper Large v3 2.9 GB, Urdu Sukhan 1.5 GB, Distil-Whisper 1.4 GB, Qwen 2.5 7B 4.4 GB); the runtime is about 470 MB. Recordings are small: about 0.5 MB per minute for both audio tracks (a 32-minute meeting took 17 MB).
+
+## Development
+
+- **One build.** Build and run with `scripts/open-desktop-preview`, which rebuilds `target/LocalMeet AI.app` in place. Quit the app first, and only when it is not recording. Delete any side-by-side or Portable copy when you are done with it: every `.app` in `target/` appears in Spotlight as another LocalMeet.
+- **Commit every kept build.** Once a build is kept, commit exactly the code it came from, so any build can be restored. Run the checks first:
+
+  ```sh
+  (cd apps/desktop/src-tauri && cargo test)
+  python3 -m unittest services/ai-engine/test_transcribe.py
+  (cd apps/desktop && npx tsc --noEmit)
+  ```
+
+- **Branches.** `main` is the current code. Coding agents follow [CLAUDE.md](CLAUDE.md).
+- **Secrets.** Never commit keys, tokens, recordings, library databases or model files; `.gitignore` excludes them. Before pushing, run `gitleaks git --log-opts=main --redact`.
+
+## Design and review documents
+
 Architecture and sprint review package, 8 December 2026. Prepared against the attached master specification, especially sections 13 and 21–23. The proposed product is an offline macOS recorder with optional transcription, local AI, and explicitly authorized cloud inference.
 
 - [Open gates for end review](OPEN_GATES.md)
@@ -97,7 +136,7 @@ The desktop preview now includes Recording Studio and transcript viewing. Start 
 
 The desktop preview can transcribe an indexed microphone track offline using the development model, search saved transcripts, save text corrections as revisions, jump to playback timestamps, and export TXT, SRT, and VTT. It can also rename recordings and add tags. Run `scripts/check-desktop-asr` for generated-speech cancellation, restart, and inference checks. The local embedding and evidence-ranked retrieval prototype is tracked in the open-gates document.
 
-The **Local models** page shows configured offline model availability. Run `scripts/install-generation-model` to acquire the pinned, Apache-2.0 Qwen2.5-1.5B-Instruct Q4_K_M GGUF artifact from the official Qwen Hugging Face repository. The installer checks the SHA-256 against the exact published revision. Run `scripts/check-local-analysis` for the actual isolated generation and citation fixture. Only the model artifact is downloaded. Inference uses a dedicated cloud-disabled Ollama instance inside a loopback-only macOS sandbox.
+The **Local models** page shows configured offline model availability; the app's summaries use Qwen 2.5 7B Instruct, downloaded from Settings → Models. For the development checks, run `scripts/install-generation-model` to acquire the pinned, Apache-2.0 Qwen2.5-1.5B-Instruct Q4_K_M GGUF artifact from the official Qwen Hugging Face repository. The installer checks the SHA-256 against the exact published revision. Run `scripts/check-local-analysis` for the actual isolated generation and citation fixture. Only the model artifact is downloaded. Inference uses a dedicated cloud-disabled Ollama instance inside a loopback-only macOS sandbox.
 
 Choose **Generate analysis offline** from a saved transcript. The output includes summaries, decisions, actions, questions and risks citing transcript excerpts. Review claims against those excerpts. The analysis is tied to the transcript revision, and a new transcript edit requires fresh analysis. Export analysis as a local text file with evidence timestamps.
 
@@ -109,7 +148,7 @@ The library supports local MP4, MOV, M4A, MP3 and WAV imports. Imports copy and 
 
 The library also supports archive, recoverable Trash and explicit permanent deletion of trashed recordings from the managed recording directory. Trashed records are excluded from search and AI retrieval. Interrupted permanent cleanup resumes on startup. Exports, backup copies and externally stored original fixtures remain separate.
 
-The transcript panel allows English or multilingual Whisper and microphone, system or combined source selection for native captures. Run `scripts/install-multilingual-model` and `scripts/install-speaker-model` to acquire pinned model artifacts. WeSpeaker ResNet34-LM provides recording-local speaker suggestions per ASR span; users can edit labels while retaining previous revisions. Short or silent spans may remain unassigned. The model is licensed CC BY 4.0 by WeSpeaker, revision `f0c48c298fd835726c27956a5d617bad7115627e`. [Official WeSpeaker model](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM)
+The transcript panel allows English, Urdu (Urdu Sukhan) or multilingual Whisper and microphone, system or combined source selection for native captures. Combined transcribes each track separately and labels lines You and Others. Run `scripts/install-multilingual-model` and `scripts/install-speaker-model` to acquire pinned model artifacts. WeSpeaker ResNet34-LM provides recording-local speaker suggestions per ASR span; users can edit labels while retaining previous revisions. Short or silent spans may remain unassigned. The model is licensed CC BY 4.0 by WeSpeaker, revision `f0c48c298fd835726c27956a5d617bad7115627e`. [Official WeSpeaker model](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM)
 
 Use Ask library to retrieve local transcript passages and request an extractive, cited answer. Unsupported or nonmatching generated text is discarded; all answers should be checked against the shown timestamped excerpts.
 
@@ -133,6 +172,8 @@ limit using decimal bytes.
 LOCALMEET_SLIM=1 LOCALMEET_NO_LAUNCH=1 \
   LOCALMEET_BUNDLE_OUTPUT="$PWD/target/LocalMeet Slim.app" scripts/open-desktop-preview
 ```
+
+Delete `target/LocalMeet Slim.app` after the check, so only `target/LocalMeet AI.app` remains.
 
 For local AI, file import, and continuous media rendering, download the
 matching Apple silicon runtime pack (`LocalMeet-runtime-arm64.tar.xz`) separately. With LocalMeet
