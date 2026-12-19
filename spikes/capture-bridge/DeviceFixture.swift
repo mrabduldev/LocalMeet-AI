@@ -34,6 +34,9 @@ final class DeviceFixture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var micLost = false
     private var fallbackConverter: AVAudioConverter?
     private var silenceTimer: DispatchSourceTimer?
+    private var fallbackSwitchInProgress = false
+    private var fallbackRetryAfter = 0.0
+    private static let fallbackStartupGraceSeconds = 1.0
     /// macOS takes ~5 s to report a Bluetooth headset gone; switch as soon as its samples stop instead.
     private static let stallSeconds = 0.5
     private var lastMicArrival = ProcessInfo.processInfo.systemUptime
@@ -137,22 +140,32 @@ final class DeviceFixture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let recheck = DispatchSource.makeTimerSource(queue: samplesQueue)
         recheck.schedule(deadline: .now() + 0.25, repeating: 0.25)
         recheck.setEventHandler { [weak self] in
-            guard let self, self.acceptingSamples, !self.watchdogHeld,
-                  ProcessInfo.processInfo.systemUptime - self.lastFallbackSignal > 0.6 else { return }
+            guard let self, self.acceptingSamples, !self.watchdogHeld, !self.fallbackSwitchInProgress else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now >= self.fallbackRetryAfter, now - self.lastFallbackSignal > 0.6 else { return }
             self.fallbackRecoveries += 1
-            self.lastFallbackSignal = ProcessInfo.processInfo.systemUptime + 1.5
+            self.fallbackSwitchInProgress = true
             if self.silenceTimer == nil { self.startSilenceFill() }
             self.sessionQueue.async {
                 let name = self.switchToBuiltInMicrophone()
                 FileHandle.standardError.write(Data("LOCALMEET replacement microphone silent; restarted \(name ?? "none"), running \(self.session.isRunning)\n".utf8))
+                self.samplesQueue.async {
+                    self.fallbackSwitchInProgress = false
+                    self.fallbackRetryAfter = ProcessInfo.processInfo.systemUptime + Self.fallbackStartupGraceSeconds
+                }
             }
         }
         fallbackWatchdog = recheck
         recheck.resume()
+        fallbackSwitchInProgress = true
         sessionQueue.async {
             let name = self.switchToBuiltInMicrophone()
             FileHandle.standardError.write(Data("LOCALMEET microphone lost; now \(name ?? "silence"), running \(self.session.isRunning)\n".utf8))
-            self.onMicrophoneLost?(name)
+            self.samplesQueue.async {
+                self.fallbackSwitchInProgress = false
+                self.fallbackRetryAfter = ProcessInfo.processInfo.systemUptime + Self.fallbackStartupGraceSeconds
+                self.onMicrophoneLost?(name)
+            }
         }
     }
 

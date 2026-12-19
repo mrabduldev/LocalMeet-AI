@@ -21,6 +21,13 @@ function size(bytes: number) {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 }
 
+function gateSummary(status: string) {
+  const boundary = status.indexOf(". ");
+  return boundary < 0
+    ? { label: status, detail: "" }
+    : { label: status.slice(0, boundary), detail: status.slice(boundary + 2) };
+}
+
 function AudioSettings() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -121,10 +128,18 @@ export function Settings({ changed }: { changed: () => void }) {
     {section === "about" && <div>
       <p className="muted" style={{ marginTop: 0 }}>Engineering release gates for this build.</p>
       <div className="grouped">
-        {gates.map(gate => <article className="gate" key={gate.name}>
-          <h2><span className={/^(passed|done|closed|resolved)\b/i.test(gate.status) ? "status-dot ok" : "status-dot warn"} style={{ display: "inline-block", marginRight: 8 }} />{gate.name} <span className="faint">· {gate.status}</span></h2>
-          <p className="evidence">{gate.evidence}</p>
-        </article>)}
+        {gates.map(gate => {
+          const summary = gateSummary(gate.status);
+          const passed = /\b(passed|done|closed|resolved)\b/i.test(summary.label);
+          return <article className="gate" key={gate.name}>
+            <h2><span className={passed ? "status-dot ok" : "status-dot warn"} aria-hidden="true" />{gate.name} <span className="faint">· {summary.label}</span></h2>
+            <details>
+              <summary>Evidence and remaining checks</summary>
+              {summary.detail && <p>{summary.detail}</p>}
+              <p className="evidence">{gate.evidence}</p>
+            </details>
+          </article>;
+        })}
       </div>
     </div>}
   </div>;

@@ -8,14 +8,26 @@ type Level = { db: number; quiet: number; heard: boolean };
 type CaptureStatus = { microphone?: Level | null; systemAudio?: Level | null; phase: Phase; recordingId: string | null; tracks: number; markers: number; fault?: string | null; notice?: string | null };
 
 function AudioLevels({ status, saved }: { status: CaptureStatus; saved: boolean }) {
+  const [settingsError, setSettingsError] = useState("");
   const sources = [
     { name: "Microphone", level: status.microphone, hint: "Speak near the mic and check the input in Sound settings." },
-    { name: "Meeting audio", level: status.systemAudio, hint: "This track needs sound playing on your Mac. Check System Audio Recording access if sound is playing." },
+    { name: "Meeting audio", level: status.systemAudio, hint: "If audio was playing, check System Settings → Privacy & Security → Screen & System Audio Recording. macOS does not report this permission to LocalMeet, and a denied tap records silence." },
   ];
+  async function openAudioSettings() {
+    setSettingsError("");
+    try {
+      await invoke("open_audio_capture_settings");
+    } catch (error) {
+      setSettingsError(String(error));
+    }
+  }
   return <div className="audio-levels">
     {sources.map(({ name, level, hint }) => {
       if (!level || (saved && level.heard)) return null;
       const warn = saved || level.quiet >= 4;
+      const message = name === "Meeting audio"
+        ? (saved ? "No clear signal detected during recording." : "No clear signal.") + " " + hint
+        : name + " · " + (saved ? "No clear signal detected during recording." : "No clear signal. " + hint);
       return <div key={name}>
         {!saved && <div className="audio-level">
           <span>{name}</span>
@@ -24,10 +36,12 @@ function AudioLevels({ status, saved }: { status: CaptureStatus; saved: boolean 
           <span>{level.db <= -60 ? "Quiet" : level.db + " dB"}</span>
         </div>}
         {warn && <div role="alert" className="notice warn"><CircleAlert size={15} />
-          {name} · {saved ? "No clear signal detected during recording." : "No clear signal. " + hint}
+          <span>{message}</span>
+          {name === "Meeting audio" && <button className="btn" type="button" onClick={() => void openAudioSettings()}>Open settings</button>}
         </div>}
       </div>;
     })}
+    {settingsError && <div className="notice error" role="alert">{settingsError}</div>}
   </div>;
 }
 

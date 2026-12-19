@@ -42,6 +42,15 @@ pub async fn reset_audio(app: tauri::AppHandle) -> Result<(), String> {
     }).await.map_err(|_|"Audio reset failed.")?
 }
 
+#[tauri::command]
+pub fn open_audio_capture_settings() -> Result<(), String> {
+    Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AudioCapture")
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Could not open System Audio Recording settings.".to_string())
+}
+
 /// Shows a macOS notification. Text is passed as script arguments, never spliced into the script.
 fn notify(title: &str, body: &str) {
     let _ = Command::new("/usr/bin/osascript")
